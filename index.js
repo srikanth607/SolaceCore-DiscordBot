@@ -685,8 +685,18 @@ async function syncMinecraftRelay() {
   }
 }
 
+async function syncBotHeartbeat() {
+  const {error}=await supabase.from('discord_bot_heartbeat').upsert({
+    guild_id:guildId,bot_user:client.user?.tag||'',bot_version:'2.0.0',
+    status:'ONLINE',last_seen_at:new Date().toISOString(),updated_at:new Date().toISOString()
+  },{onConflict:'guild_id'});
+  if(error) throw error;
+}
+
 client.once('ready',async()=>{
   console.log(`[SolaceCore Discord] Online as ${client.user.tag}`);
+  await syncBotHeartbeat().catch(e=>logError('heartbeat',e));
+  setInterval(()=>syncBotHeartbeat().catch(e=>logError('heartbeat',e)),30000);
   try { const rest=new REST({version:'10'}).setToken(env.DISCORD_BOT_TOKEN); await rest.put(Routes.applicationGuildCommands(client.user.id,guildId),{body:commands}); console.log('[SolaceCore Discord] Guild slash commands registered.'); }
   catch(e){logError('register commands',e);}
   await postEventMirror().catch(e=>logError('event sync',e));
@@ -780,3 +790,5 @@ client.on('messageCreate',async message=>{
 client.on('error',e=>logError('client',e));
 process.on('unhandledRejection',e=>logError('unhandled rejection',e));
 client.login(env.DISCORD_BOT_TOKEN);
+
+process.on('SIGTERM',async()=>{try{await supabase.from('discord_bot_heartbeat').upsert({guild_id:guildId,bot_user:client.user?.tag||'',bot_version:'2.0.0',status:'OFFLINE',last_seen_at:new Date().toISOString(),updated_at:new Date().toISOString()},{onConflict:'guild_id'});}catch{} client.destroy(); process.exit(0);});
