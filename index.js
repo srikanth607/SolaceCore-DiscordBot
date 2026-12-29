@@ -280,7 +280,14 @@ async function handleInteraction(i) {
         const friendly=message.includes('ALREADY_REGISTERED')?'You are already registered for this event.':message.includes('EVENT_FULL')?'This event is full and its waitlist is closed.':message.includes('REGISTRATION_DISABLED')?'Registration is disabled for this event.':message.includes('EVENT_UNAVAILABLE')?'That event is unavailable for registration.':'Registration could not be completed. Please contact staff.';
         return i.reply({content:friendly,ephemeral:true});
       }
-      return i.reply({content:registration.result==='WAITLISTED'?'You are #'+registration.queue_position+' on the waitlist for **'+clean(event.title,120)+'**.':'You are registered for **'+clean(event.title,120)+'**. Minecraft name: **'+mc+'**.',ephemeral:true});
+      const result=registration?.result;
+      if(result==='ALREADY_REGISTERED') return i.reply({content:'You are already registered for this event.',ephemeral:true});
+      if(result==='FULL') return i.reply({content:'This event is full and its waitlist is closed.',ephemeral:true});
+      if(result==='REGISTRATION_DISABLED') return i.reply({content:'Registration is disabled for this event.',ephemeral:true});
+      if(result==='CLOSED'||result==='NOT_FOUND') return i.reply({content:'That event is no longer available for registration.',ephemeral:true});
+      if(result==='INVALID_PLAYER') return i.reply({content:'Your Discord or Minecraft account details could not be validated.',ephemeral:true});
+      if(!['REGISTERED','WAITLISTED'].includes(result)) return i.reply({content:'Registration could not be completed. Please contact staff.',ephemeral:true});
+      return i.reply({content:result==='WAITLISTED'?'You are #'+registration.queue_position+' on the waitlist for **'+clean(event.title,120)+'**.':'You are registered for **'+clean(event.title,120)+'**. Minecraft name: **'+mc+'**.',ephemeral:true});
     }
     if(cmd==='event-unregister') {
       const eventId=i.options.getString('event_id');
