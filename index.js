@@ -272,24 +272,23 @@ async function handleInteraction(i) {
       const {data:event,error:eventError}=await supabase.from('server_events').select('id,title').eq('id',eventId).maybeSingle();
       if(eventError) throw eventError;
       if(!event) return i.reply({content:'That event was not found.',ephemeral:true});
-      const {data:registration,error}=await supabase.rpc('solace_register_discord_event',{p_event_id:eventId,p_discord_user_id:i.user.id,p_minecraft_username:mc});
+      const linked=await linkedPlayer(i.user.id);
+      if(linked&&String(linked.player_name||'').toLowerCase()!==mc.toLowerCase()) return i.reply({content:'Your Discord account is linked to Minecraft player **'+clean(linked.player_name,16)+'**. Use that username for this event.',ephemeral:true});
+      const {data:registration,error}=await supabase.rpc('register_discord_event_entry',{p_event_id:eventId,p_discord_user_id:i.user.id,p_player_uuid:linked?.player_uuid||null,p_player_name:linked?.player_name||mc,p_discord_username:i.user.username});
       if(error) {
         const message=error.message||'';
-        const friendly=message.includes('ALREADY_REGISTERED')?'You are already registered for this event.':message.includes('EVENT_FULL')?'This event is full and its waitlist is closed.':message.includes('EVENT_UNAVAILABLE')?'That event is unavailable for registration.':'Registration could not be completed. Please contact staff.';
+        const friendly=message.includes('ALREADY_REGISTERED')?'You are already registered for this event.':message.includes('EVENT_FULL')?'This event is full and its waitlist is closed.':message.includes('REGISTRATION_DISABLED')?'Registration is disabled for this event.':message.includes('EVENT_UNAVAILABLE')?'That event is unavailable for registration.':'Registration could not be completed. Please contact staff.';
         return i.reply({content:friendly,ephemeral:true});
       }
-      return i.reply({content:registration.status==='WAITLIST'?'You are #'+registration.waitlist_position+' on the waitlist for **'+clean(event.title,120)+'**.':'You are registered for **'+clean(event.title,120)+'**. Minecraft name: **'+mc+'**.',ephemeral:true});
+      return i.reply({content:registration.result==='WAITLISTED'?'You are #'+registration.queue_position+' on the waitlist for **'+clean(event.title,120)+'**.':'You are registered for **'+clean(event.title,120)+'**. Minecraft name: **'+mc+'**.',ephemeral:true});
     }
     if(cmd==='event-unregister') {
       const eventId=i.options.getString('event_id');
-      const {data:registration,error:readError}=await supabase.from('discord_event_registrations').select('id,status').eq('event_id',eventId).eq('discord_user_id',i.user.id).maybeSingle();
-      if(readError) throw readError;
-      if(!registration||!['REGISTERED','WAITLIST'].includes(registration.status)) return i.reply({content:'You do not have an active registration for that event.',ephemeral:true});
-      const {error}=await supabase.from('discord_event_registrations').update({status:'CANCELLED'}).eq('id',registration.id);
+      const {data:result,error}=await supabase.rpc('cancel_discord_event_entry',{p_event_id:eventId,p_discord_user_id:i.user.id});
       if(error) throw error;
-      const {data:promoted,error:promoteError}=await supabase.rpc('solace_promote_event_waitlist',{p_event_id:eventId});
-      if(promoteError) throw promoteError;
-      return i.reply({content:'Your event registration has been cancelled.'+(promoted?.promoted?' A place has opened; the next waitlisted member will be notified by the bot.':''),ephemeral:true});
+      if(result?.result!=='CANCELLED') return i.reply({content:'You do not have an active registration for that event.',ephemeral:true});
+      const promoted=Array.isArray(result.promoted)?result.promoted:[];
+      return i.reply({content:'Your event registration has been cancelled.'+(promoted.length?' A place has opened; the next waitlisted player will be notified.':''),ephemeral:true});
     }
     if(cmd==='rewards') {
       const {data,error}=await supabase.from('discord_rewards').select('id,name,description,cost_xp').eq('guild_id',i.guildId).eq('enabled',true).order('cost_xp',{ascending:true}).limit(20);
@@ -333,7 +332,7 @@ async function handleInteraction(i) {
       const {data:event,error:eventError}=await supabase.from('server_events').select('id,title').eq('id',eventId).maybeSingle();
       if(eventError) throw eventError;
       if(!event) return i.reply({content:'Event not found.',ephemeral:true});
-      const {error}=await supabase.from('discord_event_team_settings').upsert({event_id:eventId,guild_id:i.guildId,teams_enabled:enabled,updated_by:i.user.id,updated_at:new Date().toISOString()},{onConflict:'event_id'});
+      const {error}=await supabase.from('server_events').update({teams_enabled:enabled,updated_at:new Date().toISOString()}).eq('id',eventId);
       if(error) throw error;
       return i.reply({content:'Teams are now '+(enabled?'enabled':'disabled')+' for '+clean(event.title,100)+'. Existing teams and channels are preserved.',ephemeral:true});
     }
@@ -343,9 +342,7 @@ async function handleInteraction(i) {
       const {data:event,error:eventError}=await supabase.from('server_events').select('id,title').eq('id',eventId).maybeSingle();
       if(eventError) throw eventError;
       if(!event) return i.reply({content:'Event not found.',ephemeral:true});
-      const {data:setting,error:settingError}=await supabase.from('discord_event_team_settings').select('teams_enabled').eq('event_id',eventId).eq('guild_id',i.guildId).maybeSingle();
-      if(settingError) throw settingError;
-      if(!setting?.teams_enabled) return i.reply({content:'Teams are disabled for this event. Staff must enable them first with /event-teams.',ephemeral:true});
+      if(!event.teams_enabled) return i.reply({content:'Teams are disabled for this event. Enable them on the website or with /event-teams first.',ephemeral:true});
       const {data:existing,error:existingError}=await supabase.from('discord_event_teams').select('id').eq('event_id',eventId).ilike('name',teamName).maybeSingle();
       if(existingError) throw existingError;
       if(existing) return i.reply({content:'A team with that name already exists for this event.',ephemeral:true});
@@ -388,8 +385,9 @@ async function handleInteraction(i) {
     if(cmd==='team-join') {
       const team=await eventTeamForGuild(i.options.getString('team_id'),i.guildId);
       if(!team) return i.reply({content:'Team not found in this server.',ephemeral:true});
-      const {data:setting}=await supabase.from('discord_event_team_settings').select('teams_enabled').eq('event_id',team.event_id).maybeSingle();
-      if(!setting?.teams_enabled) return i.reply({content:'Team joining is currently disabled for this event.',ephemeral:true});
+      const {data:event,error:eventError}=await supabase.from('server_events').select('teams_enabled').eq('id',team.event_id).maybeSingle();
+      if(eventError) throw eventError;
+      if(!event?.teams_enabled) return i.reply({content:'Team joining is currently disabled for this event.',ephemeral:true});
       const {error}=await supabase.from('discord_event_team_members').insert({team_id:team.id,event_id:team.event_id,guild_id:i.guildId,discord_user_id:i.user.id});
       if(error) return i.reply({content:error.code==='23505'?'You are already on a team for this event.':'Could not join this team.',ephemeral:true});
       await syncTeamChannelAccess(i.guild,team,i.user.id,true);
@@ -509,7 +507,7 @@ async function handleInteraction(i) {
     }
     if(cmd==='bracket-create') {
       const eventId=i.options.getString('event_id'), name=clean(i.options.getString('name'),100);
-      const {data:entrants,error:entrantError}=await supabase.from('discord_event_registrations').select('discord_user_id').eq('event_id',eventId).in('status',['REGISTERED','CHECKED_IN']).order('created_at',{ascending:true});
+      const {data:entrants,error:entrantError}=await supabase.from('event_registrations').select('discord_user_id').eq('event_id',eventId).not('discord_user_id','is',null).in('status',['REGISTERED','ATTENDED']).order('registered_at',{ascending:true});
       if(entrantError) throw entrantError;
       if(!entrants||entrants.length<2) return i.reply({content:'At least two registered players are required.',ephemeral:true});
       const size=2**Math.ceil(Math.log2(entrants.length)), rounds=Math.log2(size);
@@ -637,15 +635,20 @@ async function syncApprovedRewardRoles() {
 }
 
 async function syncEventWaitlistNotifications() {
-  const {data:rows,error}=await supabase.from('discord_event_registrations')
-    .select('id,discord_user_id,event_id')
-    .not('promoted_at','is',null).is('promotion_notified_at',null).limit(25);
+  const {data:rows,error}=await supabase.from('event_registrations')
+    .select('id,discord_user_id,event_id,player_name')
+    .not('discord_user_id','is',null).not('promoted_at','is',null)
+    .is('promotion_notified_at',null).limit(25);
   if(error) throw error;
   for(const row of rows||[]) {
-    const user=await client.users.fetch(row.discord_user_id).catch(()=>null);
-    if(user) await user.send('A place has opened and you have been promoted from the SolaceCore event waitlist.').catch(e=>logError('waitlist promotion DM',e));
-    await supabase.from('discord_event_registrations')
-      .update({promotion_notified_at:new Date().toISOString()}).eq('id',row.id).is('promotion_notified_at',null);
+    const user=await client.users.fetch(row.discord_user_id).catch(e=>{logError('waitlist user lookup',e);return null;});
+    if(!user) continue;
+    try {
+      await user.send('A place has opened and you have been promoted from the SolaceCore event waitlist for **'+clean(row.player_name,16)+'**.');
+      const {error:updateError}=await supabase.from('event_registrations')
+        .update({promotion_notified_at:new Date().toISOString()}).eq('id',row.id).is('promotion_notified_at',null);
+      if(updateError) throw updateError;
+    } catch(e) { logError('waitlist promotion DM',e); }
   }
 }
 
