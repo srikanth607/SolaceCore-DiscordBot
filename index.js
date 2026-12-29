@@ -339,7 +339,7 @@ async function handleInteraction(i) {
     if(cmd==='team-create') {
       const eventId=i.options.getString('event_id'), teamName=clean(i.options.getString('name'),70);
       if(!teamName) return i.reply({content:'Enter a valid team name.',ephemeral:true});
-      const {data:event,error:eventError}=await supabase.from('server_events').select('id,title').eq('id',eventId).maybeSingle();
+      const {data:event,error:eventError}=await supabase.from('server_events').select('id,title,teams_enabled').eq('id',eventId).maybeSingle();
       if(eventError) throw eventError;
       if(!event) return i.reply({content:'Event not found.',ephemeral:true});
       if(!event.teams_enabled) return i.reply({content:'Teams are disabled for this event. Enable them on the website or with /event-teams first.',ephemeral:true});
