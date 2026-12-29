@@ -210,3 +210,26 @@ revoke all on function public.register_discord_event_entry(uuid,text,uuid,text,t
 revoke all on function public.cancel_discord_event_entry(uuid,text) from public,anon,authenticated;
 grant execute on function public.register_discord_event_entry(uuid,text,uuid,text,text) to service_role;
 grant execute on function public.cancel_discord_event_entry(uuid,text) to service_role;
+
+-- Clear old promotion markers when a cancelled registration is made active again.
+create or replace function public.reset_event_registration_promotion_markers()
+returns trigger
+language plpgsql
+set search_path to ''
+as $function$
+begin
+  if new.status in ('REGISTERED','WAITLISTED')
+     and (tg_op='INSERT' or old.status='CANCELLED') then
+    new.promoted_at:=null;
+    new.promotion_notified_at:=null;
+  end if;
+  return new;
+end;
+$function$;
+
+drop trigger if exists event_registration_reset_promotion_markers on public.event_registrations;
+create trigger event_registration_reset_promotion_markers
+before insert or update of status on public.event_registrations
+for each row execute function public.reset_event_registration_promotion_markers();
+
+revoke all on function public.reset_event_registration_promotion_markers() from public,anon,authenticated;
