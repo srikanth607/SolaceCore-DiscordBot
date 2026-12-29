@@ -33,3 +33,14 @@ Render classifies this as a continuously running Background Worker. Render Free 
 ## Local checks
 
 `npm install`, `npm run check`, then `npm start`.
+
+
+## Database setup
+
+The `supabase/migrations/` directory contains the Discord feature schema used by this bot, including event message tracking, moderation, tickets, rewards, staff workflows, brackets, waitlists, and event teams.
+
+These migrations are **not applied automatically** by the bot or by Render. The bot also relies on the existing SolaceCore tables `server_events`, `linked_accounts`, `player_profiles`, and `player_stats`. Use the same Supabase project as SolaceCore. Before applying any SQL, check which migrations are already present in that project; do not blindly re-run or reset a production database.
+
+## Deployment status
+
+The Render Blueprint in this repository describes a dedicated Background Worker. Render rejected its initial plan because the workspace requires payment information for that service type. No worker has been provisioned and no bot token or Supabase secret is stored in this repository. The existing SolaceCore website service is separate and is not changed by this repo.
