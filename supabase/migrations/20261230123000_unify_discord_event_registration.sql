@@ -28,7 +28,7 @@ begin
 
   select count(*)::integer into v_registered
     from public.event_registrations
-   where event_id=p_event_id and status='REGISTERED';
+   where event_id=p_event_id and status in ('REGISTERED','ATTENDED');
 
   v_slots:=greatest(0,v_event.capacity-v_registered);
   if v_slots=0 then return '[]'::jsonb; end if;
@@ -108,7 +108,7 @@ begin
 
   select count(*)::integer into v_registered
     from public.event_registrations
-   where event_id=p_event_id and status='REGISTERED';
+   where event_id=p_event_id and status in ('REGISTERED','ATTENDED');
 
   if v_event.capacity is not null and v_registered>=v_event.capacity then
     if not v_event.waitlist_enabled then return jsonb_build_object('result','FULL'); end if;
