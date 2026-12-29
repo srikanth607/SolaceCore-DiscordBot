@@ -402,7 +402,8 @@ async function handleInteraction(i) {
       if(!event?.teams_enabled) return i.reply({content:'Team joining is currently disabled for this event.',ephemeral:true});
       const {error}=await supabase.from('discord_event_team_members').insert({team_id:team.id,event_id:team.event_id,guild_id:i.guildId,discord_user_id:i.user.id});
       if(error) return i.reply({content:error.code==='23505'?'You are already on a team for this event.':'Could not join this team.',ephemeral:true});
-      await syncTeamChannelAccess(i.guild,team,i.user.id,true);
+      try { await syncTeamChannelAccess(i.guild,team,i.user.id,true); }
+      catch(error) { await supabase.from('discord_event_team_members').delete().eq('team_id',team.id).eq('discord_user_id',i.user.id); throw error; }
       return i.reply({content:'You joined '+clean(team.name,80)+'. Your private team text and voice channels are ready.',ephemeral:true});
     }
     if(cmd==='team-leave') {
@@ -412,7 +413,8 @@ async function handleInteraction(i) {
       const {data:member,error}=await supabase.from('discord_event_team_members').delete().eq('team_id',team.id).eq('discord_user_id',i.user.id).select('id').maybeSingle();
       if(error) throw error;
       if(!member) return i.reply({content:'You are not a member of that team.',ephemeral:true});
-      await syncTeamChannelAccess(i.guild,team,i.user.id,false);
+      try { await syncTeamChannelAccess(i.guild,team,i.user.id,false); }
+      catch(error) { await supabase.from('discord_event_team_members').insert({team_id:team.id,event_id:team.event_id,guild_id:i.guildId,discord_user_id:i.user.id}); throw error; }
       return i.reply({content:'You left '+clean(team.name,80)+' and lost access to its private channels.',ephemeral:true});
     }
 
@@ -422,17 +424,23 @@ async function handleInteraction(i) {
       if(cmd==='team-member-add') {
         const {error}=await supabase.from('discord_event_team_members').insert({team_id:team.id,event_id:team.event_id,guild_id:i.guildId,discord_user_id:target.id});
         if(error) return i.reply({content:error.code==='23505'?'That member is already on a team for this event.':'Could not add that member.',ephemeral:true});
-        await syncTeamChannelAccess(i.guild,team,target.id,true);
+        try { await syncTeamChannelAccess(i.guild,team,target.id,true); }
+        catch(error) { await supabase.from('discord_event_team_members').delete().eq('team_id',team.id).eq('discord_user_id',target.id); throw error; }
         return i.reply({content:'Added '+target+' to '+clean(team.name,80)+' and granted private channel access.',ephemeral:true});
       }
       const {data:removed,error}=await supabase.from('discord_event_team_members').delete().eq('team_id',team.id).eq('discord_user_id',target.id).select('id').maybeSingle();
       if(error) throw error;
       if(!removed) return i.reply({content:'That member is not on this team.',ephemeral:true});
+      try { await syncTeamChannelAccess(i.guild,team,target.id,false); }
+      catch(syncError) { await supabase.from('discord_event_team_members').insert({team_id:team.id,event_id:team.event_id,guild_id:i.guildId,discord_user_id:target.id}); throw syncError; }
       if(team.captain_discord_user_id===target.id) {
         const {error:captainError}=await supabase.from('discord_event_teams').update({captain_discord_user_id:null}).eq('id',team.id);
-        if(captainError) throw captainError;
+        if(captainError) {
+          await supabase.from('discord_event_team_members').insert({team_id:team.id,event_id:team.event_id,guild_id:i.guildId,discord_user_id:target.id});
+          await syncTeamChannelAccess(i.guild,team,target.id,true).catch(()=>{});
+          throw captainError;
+        }
       }
-      await syncTeamChannelAccess(i.guild,team,target.id,false);
       return i.reply({content:'Removed '+target+' from '+clean(team.name,80)+' and revoked private channel access.',ephemeral:true});
     }
     if(cmd==='team-list') {
