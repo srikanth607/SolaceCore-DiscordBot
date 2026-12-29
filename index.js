@@ -351,21 +351,23 @@ async function handleInteraction(i) {
       const s=await getSettings(i.guildId);
       const staffIds=['Solace Staff','Solace Moderator','Solace Admin'].map(name=>s.roles?.[name]).filter(Boolean);
       let category=i.guild.channels.cache.find(c=>c.type===ChannelType.GuildCategory&&c.name.toLowerCase()===categoryName.toLowerCase());
-      if(!category) {
-        category=await i.guild.channels.create({name:categoryName,type:ChannelType.GuildCategory,permissionOverwrites:[
-          {id:i.guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},
-          ...staffIds.map(id=>({id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.SendMessages,PermissionFlagsBits.Connect]}))
-        ],reason:'SolaceCore event team category'});
-      }
+      let createdCategory=false, textChannel=null, voiceChannel=null, createdTeamId=null;
       const teamSlug=slug(teamName);
-      if(i.guild.channels.cache.find(c=>c.parentId===category.id&&c.name===teamSlug)) return i.reply({content:'A channel with that team name already exists in this event category. Review it before creating the team.',ephemeral:true});
-      const textChannel=await i.guild.channels.create({name:teamSlug,type:ChannelType.GuildText,parent:category.id,topic:'Private team channel for '+teamName+' • '+event.title,permissionOverwrites:[
-        {id:i.guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},
-        ...staffIds.map(id=>({id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.SendMessages]})),
-        {id:i.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]}
-      ],reason:'SolaceCore event team'});
-      let voiceChannel;
       try {
+        if(!category) {
+          category=await i.guild.channels.create({name:categoryName,type:ChannelType.GuildCategory,permissionOverwrites:[
+            {id:i.guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},
+            ...staffIds.map(id=>({id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.SendMessages,PermissionFlagsBits.Connect]}))
+          ],reason:'SolaceCore event team category'});
+          createdCategory=true;
+        }
+        if(i.guild.channels.cache.find(c=>c.parentId===category.id&&c.name===teamSlug))
+          return i.reply({content:'A channel with that team name already exists in this event category. Review it before creating the team.',ephemeral:true});
+        textChannel=await i.guild.channels.create({name:teamSlug,type:ChannelType.GuildText,parent:category.id,topic:'Private team channel for '+teamName+' • '+event.title,permissionOverwrites:[
+          {id:i.guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},
+          ...staffIds.map(id=>({id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.SendMessages]})),
+          {id:i.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]}
+        ],reason:'SolaceCore event team'});
         voiceChannel=await i.guild.channels.create({name:(teamSlug+'-vc').slice(0,100),type:ChannelType.GuildVoice,parent:category.id,permissionOverwrites:[
           {id:i.guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.Connect]},
           ...staffIds.map(id=>({id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.Connect]})),
@@ -373,12 +375,15 @@ async function handleInteraction(i) {
         ],reason:'SolaceCore event team voice'});
         const {data:team,error}=await supabase.from('discord_event_teams').insert({event_id:eventId,guild_id:i.guildId,name:teamName,category_id:category.id,text_channel_id:textChannel.id,voice_channel_id:voiceChannel.id,created_by:i.user.id}).select('*').single();
         if(error) throw error;
+        createdTeamId=team.id;
         const {error:memberError}=await supabase.from('discord_event_team_members').insert({team_id:team.id,event_id:eventId,guild_id:i.guildId,discord_user_id:i.user.id});
         if(memberError) throw memberError;
         return i.reply({content:'Created '+teamName+' for '+clean(event.title,100)+'. '+textChannel+' • '+voiceChannel+'. You were added as the first member. Team ID: '+team.id+'. Captain selection is by team vote.',ephemeral:true});
       } catch(error) {
-        await textChannel.delete('Rollback incomplete SolaceCore team creation').catch(()=>{});
+        if(createdTeamId) await supabase.from('discord_event_teams').delete().eq('id',createdTeamId);
+        if(textChannel) await textChannel.delete('Rollback incomplete SolaceCore team creation').catch(()=>{});
         if(voiceChannel) await voiceChannel.delete('Rollback incomplete SolaceCore team creation').catch(()=>{});
+        if(createdCategory&&category) await category.delete('Rollback incomplete SolaceCore event category').catch(()=>{});
         throw error;
       }
     }
