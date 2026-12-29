@@ -39,7 +39,7 @@ Render classifies this as a continuously running Background Worker. Render Free 
 
 The `supabase/migrations/` directory contains the Discord feature schema used by this bot, including event message tracking, moderation, tickets, rewards, staff workflows, brackets, waitlists, and event teams.
 
-These migrations are **not applied automatically** by the bot or by Render. The bot also relies on the existing SolaceCore tables `server_events`, `linked_accounts`, `player_profiles`, and `player_stats`. Use the same Supabase project as SolaceCore. Before applying any SQL, check which migrations are already present in that project; do not blindly re-run or reset a production database.
+These migrations are **not applied automatically** by the bot or by Render. The bot also relies on the existing SolaceCore tables `server_events`, `event_registrations`, `linked_accounts`, `player_profiles`, and `player_stats`. Use the same Supabase project as SolaceCore. The website migration `20261230120000_event_system_reliability.sql` adds the shared `server_events.teams_enabled` switch; this bot's `20261230123000_unify_discord_event_registration.sql` makes Discord registrations use the same `event_registrations` capacity and waitlist as the website. Both systems now share event registration and the per-event team toggle. Before applying any SQL, check which migrations are already present in that project; do not blindly re-run or reset a production database.
 
 ## Deployment status
 
