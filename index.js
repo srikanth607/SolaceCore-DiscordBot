@@ -1,0 +1,759 @@
+import crypto from 'node:crypto';
+import {
+  Client, GatewayIntentBits, Partials, EmbedBuilder, ChannelType, PermissionFlagsBits,
+  SlashCommandBuilder, REST, Routes, ActionRowBuilder, ButtonBuilder, ButtonStyle
+} from 'discord.js';
+import { createClient } from '@supabase/supabase-js';
+
+const env = process.env;
+const supabaseSecret = env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY;
+const required = ['DISCORD_BOT_TOKEN', 'DISCORD_GUILD_ID', 'SUPABASE_URL'];
+const missing = required.filter(k => !env[k]);
+if (!supabaseSecret) missing.push('SUPABASE_SECRET_KEY (or legacy SUPABASE_SERVICE_ROLE_KEY)');
+if (missing.length) { console.error('[SolaceCore Discord] Missing:', missing.join(', ')); process.exit(1); }
+
+const supabase = createClient(env.SUPABASE_URL, supabaseSecret, {
+  auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false }
+});
+const guildId = env.DISCORD_GUILD_ID;
+const websiteUrl = (env.SOLACE_WEBSITE_URL || 'https://solacecore.onrender.com').replace(/\/$/, '');
+const client = new Client({
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.MessageContent],
+  partials: [Partials.Channel, Partials.Message, Partials.GuildMember]
+});
+const clean = (v, n=1000) => String(v ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0,n);
+const embed = (title, description, color=0x67d5ff) =>
+  new EmbedBuilder().setColor(color).setTitle(title).setDescription(description).setFooter({text:'SolaceCore • One Community. One Experience.'}).setTimestamp();
+const logError = (where, error) => console.error('[SolaceCore Discord]', where, error?.message || error);
+const commands = [
+  new SlashCommandBuilder().setName('setup').setDescription('Create missing SolaceCore Discord channels and roles').setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
+  new SlashCommandBuilder().setName('server').setDescription('Show Minecraft server status and online count'),
+  new SlashCommandBuilder().setName('events').setDescription('Show upcoming SolaceCore events'),
+  new SlashCommandBuilder().setName('profile').setDescription('View a linked Minecraft player profile').addStringOption(o=>o.setName('player').setDescription('Minecraft username').setRequired(false)),
+  new SlashCommandBuilder().setName('balance').setDescription('View a linked player wallet').addStringOption(o=>o.setName('player').setDescription('Minecraft username').setRequired(false)),
+  new SlashCommandBuilder().setName('stats').setDescription('View Minecraft statistics').addStringOption(o=>o.setName('player').setDescription('Minecraft username').setRequired(false)),
+  new SlashCommandBuilder().setName('link').setDescription('Complete linking using a code generated in Minecraft').addStringOption(o=>o.setName('code').setDescription('Six-digit code from /website link in Minecraft').setRequired(true)),
+  new SlashCommandBuilder().setName('ticket').setDescription('Open a private support ticket').addStringOption(o=>o.setName('topic').setDescription('What do you need help with?').setRequired(true)),
+  new SlashCommandBuilder().setName('suggest').setDescription('Submit a community suggestion').addStringOption(o=>o.setName('idea').setDescription('Your suggestion').setRequired(true)),
+  new SlashCommandBuilder().setName('poll').setDescription('Create a community poll').addStringOption(o=>o.setName('question').setDescription('Poll question').setRequired(true)).addStringOption(o=>o.setName('option1').setDescription('First option').setRequired(true)).addStringOption(o=>o.setName('option2').setDescription('Second option').setRequired(true)),
+  new SlashCommandBuilder().setName('announce').setDescription('Publish a Discord announcement').addStringOption(o=>o.setName('message').setDescription('Announcement text').setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+  new SlashCommandBuilder().setName('warn').setDescription('Record a Discord warning').addUserOption(o=>o.setName('member').setDescription('Member').setRequired(true)).addStringOption(o=>o.setName('reason').setDescription('Reason').setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers),
+  new SlashCommandBuilder().setName('timeout').setDescription('Timeout a member').addUserOption(o=>o.setName('member').setDescription('Member').setRequired(true)).addIntegerOption(o=>o.setName('minutes').setDescription('Duration in minutes').setMinValue(1).setMaxValue(40320).setRequired(true)).addStringOption(o=>o.setName('reason').setDescription('Reason').setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers),
+  new SlashCommandBuilder().setName('kick').setDescription('Kick a member').addUserOption(o=>o.setName('member').setDescription('Member').setRequired(true)).addStringOption(o=>o.setName('reason').setDescription('Reason').setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.KickMembers),
+  new SlashCommandBuilder().setName('ban').setDescription('Ban a member').addUserOption(o=>o.setName('member').setDescription('Member').setRequired(true)).addStringOption(o=>o.setName('reason').setDescription('Reason').setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.BanMembers),
+  new SlashCommandBuilder().setName('automod').setDescription('Configure basic invite and link filters').addBooleanOption(o=>o.setName('enabled').setDescription('Enable or disable automatic filters').setRequired(false)).addBooleanOption(o=>o.setName('block_invites').setDescription('Remove unapproved Discord invites').setRequired(false)).addIntegerOption(o=>o.setName('max_links').setDescription('Maximum links allowed in one message (0 disables link limit)').setMinValue(0).setMaxValue(10).setRequired(false)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+  new SlashCommandBuilder().setName('config').setDescription('Show configured SolaceCore Discord channels').setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+  new SlashCommandBuilder().setName('leaderboard').setDescription('Show the Solace community XP leaderboard'),
+  new SlashCommandBuilder().setName('apply').setDescription('Submit a staff application').addStringOption(o=>o.setName('position').setDescription('Role you are applying for').setRequired(true)).addStringOption(o=>o.setName('minecraft_username').setDescription('Your Minecraft username').setRequired(true)).addStringOption(o=>o.setName('answers').setDescription('Why you want to join staff and relevant experience').setRequired(true)),
+  new SlashCommandBuilder().setName('reputation').setDescription('Give or remove community reputation').addUserOption(o=>o.setName('member').setDescription('Community member').setRequired(true)).addIntegerOption(o=>o.setName('points').setDescription('Points to add or remove').setMinValue(-10).setMaxValue(10).setRequired(true)).addStringOption(o=>o.setName('reason').setDescription('Reason for this change').setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+  new SlashCommandBuilder().setName('event-register').setDescription('Register for a Solace event').addStringOption(o=>o.setName('event_id').setDescription('Event ID shown by staff').setRequired(true)).addStringOption(o=>o.setName('minecraft_username').setDescription('Your Minecraft username').setRequired(true)),
+  new SlashCommandBuilder().setName('rewards').setDescription('View available community rewards'),
+  new SlashCommandBuilder().setName('redeem').setDescription('Redeem a community reward using XP').addStringOption(o=>o.setName('reward_id').setDescription('Reward ID shown by /rewards').setRequired(true)),
+  new SlashCommandBuilder().setName('reward-review').setDescription('Approve or reject a reward redemption').addStringOption(o=>o.setName('redemption_id').setDescription('Redemption UUID').setRequired(true)).addBooleanOption(o=>o.setName('approve').setDescription('Approve redemption').setRequired(true)).addStringOption(o=>o.setName('note').setDescription('Review note').setRequired(false)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+  new SlashCommandBuilder().setName('bracket-create').setDescription('Create a single-elimination event bracket').addStringOption(o=>o.setName('event_id').setDescription('Event UUID').setRequired(true)).addStringOption(o=>o.setName('name').setDescription('Bracket name').setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+  new SlashCommandBuilder().setName('bracket-result').setDescription('Record a match winner').addStringOption(o=>o.setName('match_id').setDescription('Match UUID').setRequired(true)).addUserOption(o=>o.setName('winner').setDescription('Winner').setRequired(true)).addStringOption(o=>o.setName('note').setDescription('Result note').setRequired(false)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+
+  new SlashCommandBuilder().setName('event-teams').setDescription('Enable or disable teams for an event').addStringOption(o=>o.setName('event_id').setDescription('Event UUID').setRequired(true)).addBooleanOption(o=>o.setName('enabled').setDescription('Enable team registration').setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+  new SlashCommandBuilder().setName('team-create').setDescription('Create a team and its private Discord channels').addStringOption(o=>o.setName('event_id').setDescription('Event UUID').setRequired(true)).addStringOption(o=>o.setName('name').setDescription('Team name').setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+  new SlashCommandBuilder().setName('team-join').setDescription('Join an event team').addStringOption(o=>o.setName('team_id').setDescription('Team UUID').setRequired(true)),
+  new SlashCommandBuilder().setName('team-leave').setDescription('Leave your event team').addStringOption(o=>o.setName('team_id').setDescription('Team UUID').setRequired(true)),
+  new SlashCommandBuilder().setName('team-list').setDescription('List teams and captains for an event').addStringOption(o=>o.setName('event_id').setDescription('Event UUID').setRequired(true)),
+  new SlashCommandBuilder().setName('team-member-add').setDescription('Add a member to an event team').addStringOption(o=>o.setName('team_id').setDescription('Team UUID').setRequired(true)).addUserOption(o=>o.setName('member').setDescription('Member to add').setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+  new SlashCommandBuilder().setName('team-member-remove').setDescription('Remove a member from an event team').addStringOption(o=>o.setName('team_id').setDescription('Team UUID').setRequired(true)).addUserOption(o=>o.setName('member').setDescription('Member to remove').setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+  new SlashCommandBuilder().setName('team-vote-open').setDescription('Open a captain election for a team').addStringOption(o=>o.setName('team_id').setDescription('Team UUID').setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+  new SlashCommandBuilder().setName('team-vote').setDescription('Vote for your team captain').addStringOption(o=>o.setName('team_id').setDescription('Team UUID').setRequired(true)).addUserOption(o=>o.setName('candidate').setDescription('Team member you are voting for').setRequired(true)),
+  new SlashCommandBuilder().setName('team-vote-close').setDescription('Close the captain election and appoint the winner').addStringOption(o=>o.setName('team_id').setDescription('Team UUID').setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+  new SlashCommandBuilder().setName('bracket-manual-create').setDescription('Create an empty bracket for manual seeding').addStringOption(o=>o.setName('event_id').setDescription('Event UUID').setRequired(true)).addStringOption(o=>o.setName('name').setDescription('Bracket name').setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+  new SlashCommandBuilder().setName('bracket-manual-match').setDescription('Add or seed a match manually').addStringOption(o=>o.setName('bracket_id').setDescription('Bracket UUID').setRequired(true)).addIntegerOption(o=>o.setName('round').setDescription('Round number').setMinValue(1).setMaxValue(16).setRequired(true)).addIntegerOption(o=>o.setName('match_number').setDescription('Match number in the round').setMinValue(1).setMaxValue(1024).setRequired(true)).addUserOption(o=>o.setName('participant_a').setDescription('First participant').setRequired(false)).addUserOption(o=>o.setName('participant_b').setDescription('Second participant').setRequired(false)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+  new SlashCommandBuilder().setName('event-unregister').setDescription('Cancel your registration and promote the next waitlisted player').addStringOption(o=>o.setName('event_id').setDescription('Event UUID').setRequired(true)),
+  new SlashCommandBuilder().setName('staff-interview').setDescription('Schedule a staff interview').addUserOption(o=>o.setName('member').setDescription('Candidate').setRequired(true)).addStringOption(o=>o.setName('scheduled_at').setDescription('ISO date/time with timezone').setRequired(true)).addChannelOption(o=>o.setName('channel').setDescription('Interview channel').addChannelTypes(ChannelType.GuildText).setRequired(false)).addStringOption(o=>o.setName('notes').setDescription('Private notes').setRequired(false)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+  new SlashCommandBuilder().setName('staff-leave').setDescription('Submit a staff leave request').addStringOption(o=>o.setName('starts_at').setDescription('ISO date/time').setRequired(true)).addStringOption(o=>o.setName('ends_at').setDescription('ISO date/time').setRequired(false)).addStringOption(o=>o.setName('reason').setDescription('Reason').setRequired(true)),
+  new SlashCommandBuilder().setName('staff-leave-review').setDescription('Approve or decline a staff leave request').addStringOption(o=>o.setName('request_id').setDescription('Request UUID').setRequired(true)).addStringOption(o=>o.setName('decision').setDescription('Decision').setRequired(true).addChoices({name:'Approve',value:'APPROVED'},{name:'Decline',value:'DECLINED'})).addStringOption(o=>o.setName('note').setDescription('Review note').setRequired(false)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+  new SlashCommandBuilder().setName('staff-action').setDescription('Record a staff action and optionally update a role').addUserOption(o=>o.setName('member').setDescription('Staff member').setRequired(true)).addStringOption(o=>o.setName('action').setDescription('Action').setRequired(true).addChoices({name:'Promotion',value:'PROMOTION'},{name:'Strike',value:'STRIKE'},{name:'Leave started',value:'LEAVE_START'},{name:'Leave ended',value:'LEAVE_END'})).addRoleOption(o=>o.setName('role').setDescription('Role to add/remove').setRequired(false)).addStringOption(o=>o.setName('details').setDescription('Reason or notes').setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.ManageRoles),
+  new SlashCommandBuilder().setName('raid-protection').setDescription('Configure join-burst alerts and optional quarantine').addBooleanOption(o=>o.setName('enabled').setDescription('Enable protection').setRequired(false)).addIntegerOption(o=>o.setName('threshold').setDescription('Join threshold').setMinValue(3).setMaxValue(30).setRequired(false)).addIntegerOption(o=>o.setName('window_seconds').setDescription('Detection window').setMinValue(10).setMaxValue(120).setRequired(false)).addIntegerOption(o=>o.setName('min_account_days').setDescription('Quarantine accounts younger than this').setMinValue(0).setMaxValue(30).setRequired(false)).addRoleOption(o=>o.setName('quarantine_role').setDescription('Optional restricted role').setRequired(false)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+  new SlashCommandBuilder().setName('minecraft-leaderboard').setDescription('Show top Minecraft players').addStringOption(o=>o.setName('metric').setDescription('Metric').setRequired(true).addChoices({name:'Kills',value:'kills'},{name:'Playtime',value:'playtime_seconds'})).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+  new SlashCommandBuilder().setName('staff-record').setDescription('Record a staff workflow action').addUserOption(o=>o.setName('member').setDescription('Staff member').setRequired(true)).addStringOption(o=>o.setName('action').setDescription('Workflow action').setRequired(true).addChoices({name:'Promotion',value:'PROMOTION'},{name:'Strike',value:'STRIKE'},{name:'Leave started',value:'LEAVE_START'},{name:'Leave ended',value:'LEAVE_END'},{name:'Interview',value:'INTERVIEW'})).addStringOption(o=>o.setName('details').setDescription('Reason or notes').setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+].map(c=>c.toJSON());
+
+async function getSettings(gid=guildId) {
+  const {data,error}=await supabase.from('discord_guild_settings').select('settings').eq('guild_id',gid).maybeSingle();
+  if(error) throw error; return data?.settings || {};
+}
+async function saveSettings(settings, userId, gid=guildId) {
+  const {error}=await supabase.from('discord_guild_settings').upsert({guild_id:gid,settings,updated_by:userId,updated_at:new Date().toISOString()},{onConflict:'guild_id'});
+  if(error) throw error;
+}
+async function audit(interaction, action, target, reason, duration=null) {
+  const {error}=await supabase.from('discord_moderation_logs').insert({
+    guild_id:interaction.guildId,target_user_id:target?.id||null,target_tag:target?.tag||null,
+    moderator_user_id:interaction.user.id,moderator_tag:interaction.user.tag,
+    action,reason:clean(reason,1000),duration_seconds:duration
+  }); if(error) logError('moderation audit',error);
+}
+async function linkedPlayer(userId, username=null) {
+  let q=supabase.from('linked_accounts').select('player_uuid,player_name,discord_user_id').eq('discord_user_id',userId);
+  if(username) q=q.ilike('player_name',username);
+  const {data,error}=await q.maybeSingle(); if(error) throw error; return data;
+}
+async function findPlayer(username) {
+  const {data,error}=await supabase.from('player_profiles').select('player_uuid,player_name,first_joined_at,last_seen_at').ilike('player_name',username).limit(1).maybeSingle();
+  if(error) throw error; return data;
+}
+async function postEventMirror() {
+  const s=await getSettings(); const channelId=s.eventChannelId || env.DISCORD_EVENT_CHANNEL_ID;
+  if(!channelId) return;
+  const channel=await client.channels.fetch(channelId).catch(()=>null);
+  if(!channel?.isTextBased()) return;
+  const {data:events,error}=await supabase.from('server_events').select('*').order('starts_at',{ascending:true}).limit(25);
+  if(error) throw error;
+  for(const e of events||[]) {
+    const status=clean(e.status,30).toUpperCase();
+    const cancelled=['CANCELLED','CANCELED'].includes(status);
+    const end=e.ends_at?new Date(e.ends_at).getTime():null;
+    const start=e.starts_at?new Date(e.starts_at).getTime():null;
+    const ended=['ENDED','COMPLETED','FINISHED'].includes(status)||(end&&end<=Date.now());
+    const live=!cancelled&&!ended&&(status==='LIVE'||(start&&start<=Date.now()));
+    const fields=[{name:'Status',value:cancelled?'CANCELLED':ended?'ENDED':live?'🟢 LIVE':'🗓️ SCHEDULED',inline:true}];
+    if(start&&!live&&!ended&&!cancelled) fields.push({name:'Starts',value:`<t:${Math.floor(start/1000)}:F> • <t:${Math.floor(start/1000)}:R>`,inline:true});
+    if(end&&live) fields.push({name:'Ends',value:`<t:${Math.floor(end/1000)}:R>`,inline:true});
+    if(e.location) fields.push({name:'Location',value:clean(e.location,200),inline:true});
+    const {data:old}=await supabase.from('discord_event_messages').select('discord_message_id,content_hash').eq('event_id',e.id).maybeSingle();
+    const hash=crypto.createHash('sha256').update(JSON.stringify({e,live,ended,cancelled})).digest('hex');
+    if(old?.content_hash===hash) continue;
+    let msg=old?.discord_message_id?await channel.messages.fetch(old.discord_message_id).catch(()=>null):null;
+    const card=embed(clean(e.title,240)||'Solace Event',clean(e.description,3000)||'Event details on the website.',cancelled||ended?0x7b8490:live?0x39c987:0x67d5ff).addFields(fields);
+    const content=cancelled?'❌ Event cancelled':ended?'🏁 Event ended':live?'🟢 Event is LIVE': '📢 New / updated SolaceCore event';
+    if(msg) await msg.edit({content,embeds:[card],allowedMentions:{parse:[]}});
+    else if(!cancelled&&!ended) msg=await channel.send({content,embeds:[card],allowedMentions:{parse:[]}});
+    if(msg) { const {error}=await supabase.from('discord_event_messages').upsert({event_id:e.id,discord_channel_id:channelId,discord_message_id:msg.id,content_hash:hash,last_status:status,updated_at:new Date().toISOString()},{onConflict:'event_id'}); if(error) throw error; }
+  }
+}
+async function setupGuild(interaction) {
+  const guild=interaction.guild; await guild.channels.fetch(); await guild.roles.fetch();
+  const ensureRole=async(name,color,hoist=false)=>{
+    let r=guild.roles.cache.find(x=>x.name===name);
+    if(!r) r=await guild.roles.create({name,color,hoist,reason:'SolaceCore initial setup'});
+    return r.id;
+  };
+  const roles={};
+  for(const [name,color,hoist] of [['Solace Member',0x67d5ff,false],['Solace Staff',0x3498db,true],['Solace Moderator',0x5865f2,true],['Solace Admin',0x1f8b4c,true]]) roles[name]=await ensureRole(name,color,hoist);
+  const ensureCategory=async(name)=>{
+    let category=guild.channels.cache.find(x=>x.type===ChannelType.GuildCategory&&x.name===name);
+    const created=!category;
+    if(!category) category=await guild.channels.create({name,type:ChannelType.GuildCategory,reason:'SolaceCore initial setup'});
+    return {category,created};
+  };
+  const communityResult=await ensureCategory('SOLACE • COMMUNITY');
+  const infoResult=await ensureCategory('SOLACE • INFORMATION');
+  const supportResult=await ensureCategory('SOLACE • SUPPORT');
+  const staffResult=await ensureCategory('SOLACE • STAFF (PRIVATE)');
+  const community=communityResult.category, info=infoResult.category, support=supportResult.category, staff=staffResult.category;
+  // Never rewrite permissions on a pre-existing category; only configure a category we just created.
+  if(staffResult.created) await staff.permissionOverwrites.set([
+    {id:guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},
+    ...['Solace Staff','Solace Moderator','Solace Admin'].filter(n=>roles[n]).map(n=>({id:roles[n],allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]}))
+  ],'Keep new SolaceCore staff category private');
+  const ensureText=async(name,parent,topic)=>{
+    let c=guild.channels.cache.find(x=>x.type===ChannelType.GuildText&&x.name===name&&x.parentId===parent.id);
+    if(!c) c=await guild.channels.create({name,type:ChannelType.GuildText,parent:parent.id,topic,reason:'SolaceCore initial setup'});
+    return c.id;
+  };
+  const ensureVoice=async(name,parent)=>{
+    let c=guild.channels.cache.find(x=>x.type===ChannelType.GuildVoice&&x.name===name);
+    if(!c) c=await guild.channels.create({name,type:ChannelType.GuildVoice,parent:parent.id,reason:'SolaceCore initial setup'});
+    return c.id;
+  };
+  const channels={
+    rules:await ensureText('rules',info,'Solace SMP rules and community guidelines.'),
+    announcements:await ensureText('announcements',info,'Official SolaceCore announcements.'),
+    serverStatus:await ensureText('server-status',info,'Live Minecraft server status.'),
+    events:await ensureText('events',community,'Events, registrations and live countdowns.'),
+    general:await ensureText('general',community,'Community discussion.'),
+    media:await ensureText('media',community,'Share community screenshots and creations.'),
+    suggestions:await ensureText('suggestions',community,'Submit ideas for Solace SMP.'),
+    minecraftChat:await ensureText('minecraft-chat',community,'Minecraft and Discord chat relay.'),
+    tickets:await ensureText('create-a-ticket',support,'Open a private support ticket.'),
+    staffChat:await ensureText('staff-chat',staff,'Private staff coordination.'),
+    modLogs:await ensureText('mod-logs',staff,'Moderation audit log.')
+  };
+  channels.voice=await ensureVoice('Community Voice',community);
+  const settings={channels,roles,eventChannelId:channels.events,announcementChannelId:channels.announcements,chatRelayChannelId:channels.minecraftChat,modLogChannelId:channels.modLogs,ticketCategoryId:support.id,suggestionChannelId:channels.suggestions,setupCompletedAt:new Date().toISOString()};
+  await saveSettings(settings,interaction.user.id);
+  const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('solace_ticket_open').setLabel('Open a Support Ticket').setStyle(ButtonStyle.Primary).setEmoji('🎫'));
+  const ticketChannel=await guild.channels.fetch(channels.tickets);
+  const recent=await ticketChannel.messages.fetch({limit:50}).catch(()=>new Map());
+  const panelExists=[...recent.values()].some(m=>m.author.id===client.user.id&&m.components.some(r=>r.components.some(b=>b.customId==='solace_ticket_open')));
+  if(!panelExists) await ticketChannel.send({embeds:[embed('SolaceCore Support','Need help? Click below to open a private support ticket.')],components:[row]});
+  const previousSettings=await getSettings(interaction.guildId);
+  if(!previousSettings.setupCompletedAt) {
+    const announce=await guild.channels.fetch(channels.announcements);
+    await announce.send({embeds:[embed('SolaceCore is configured','Discord integration setup completed. Existing channels and roles were preserved; missing defaults were added.')]});
+  }
+  return settings;
+}
+async function createTicket(interaction, topic) {
+  const s=await getSettings(); const parent=s.ticketCategoryId;
+  const existing=await supabase.from('discord_tickets').select('channel_id').eq('guild_id',interaction.guildId).eq('opener_user_id',interaction.user.id).eq('status','OPEN').maybeSingle();
+  if(existing.data?.channel_id) return interaction.reply({content:`You already have an open ticket: <#${existing.data.channel_id}>`,ephemeral:true});
+  const channel=await interaction.guild.channels.create({
+    name:`ticket-${interaction.user.username.toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,18)||'member'}`,
+    type:ChannelType.GuildText,parent,
+    permissionOverwrites:[
+      {id:interaction.guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},
+      {id:interaction.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]},
+      ...['Solace Staff','Solace Moderator','Solace Admin'].filter(n=>s.roles?.[n]).map(n=>({id:s.roles[n],allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]}))
+    ]
+  });
+  const {error}=await supabase.from('discord_tickets').insert({guild_id:interaction.guildId,channel_id:channel.id,opener_user_id:interaction.user.id,opener_tag:interaction.user.tag,category:'general'});
+  if(error) throw error;
+  await channel.send({content:'<@!'+interaction.user.id+'>',embeds:[embed('Support ticket','**Topic:** '+clean(topic,1500)+'\nA staff member will assist you. Do not share passwords or private account credentials.')],components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('solace_ticket_close').setLabel('Close Ticket').setStyle(ButtonStyle.Danger))],allowedMentions:{users:[interaction.user.id]}});
+  return interaction.reply({content:`Your private ticket is ready: ${channel}`,ephemeral:true});
+}
+
+async function eventTeamForGuild(teamId,gid) {
+  const {data,error}=await supabase.from('discord_event_teams').select('*').eq('id',teamId).eq('guild_id',gid).maybeSingle();
+  if(error) throw error; return data;
+}
+async function syncTeamChannelAccess(guild,team,userId,allow) {
+  for(const channelId of [team.text_channel_id,team.voice_channel_id].filter(Boolean)) {
+    const channel=await guild.channels.fetch(channelId).catch(()=>null);
+    if(!channel) continue;
+    if(allow) await channel.permissionOverwrites.edit(userId,{ViewChannel:true,ReadMessageHistory:true,SendMessages:channel.type===ChannelType.GuildText,Connect:channel.type===ChannelType.GuildVoice});
+    else await channel.permissionOverwrites.delete(userId).catch(()=>{});
+  }
+}
+
+async function handleInteraction(i) {
+  if(i.isButton()&&i.customId==='solace_ticket_open') return createTicket(i,'General support');
+  if(i.isButton()&&i.customId==='solace_ticket_close') {
+    const {data:ticket,error}=await supabase.from('discord_tickets').select('*').eq('channel_id',i.channelId).eq('status','OPEN').maybeSingle();
+    if(error) throw error;
+    if(!ticket) return i.reply({content:'This ticket is already closed or was not created by SolaceCore.',ephemeral:true});
+    if(ticket.opener_user_id!==i.user.id&&!i.memberPermissions?.has(PermissionFlagsBits.ManageChannels))
+      return i.reply({content:'Only the ticket opener or a staff member with Manage Channels can close this ticket.',ephemeral:true});
+    const {error:closeError}=await supabase.from('discord_tickets').update({status:'CLOSED',closed_by:i.user.id,closed_at:new Date().toISOString()}).eq('channel_id',i.channelId);
+    if(closeError) throw closeError;
+    await i.channel.permissionOverwrites.edit(ticket.opener_user_id,{SendMessages:false});
+    await i.channel.setName(('closed-'+i.channel.name).slice(0,90)).catch(()=>{});
+    return i.reply({embeds:[embed('Ticket closed','Closed by '+i.user+'. Staff can review the channel history.',0x7b8490)]});
+  }
+  if(!i.isChatInputCommand()) return;
+  const cmd=i.commandName;
+  try {
+    if(cmd==='leaderboard') {
+      const {data,error}=await supabase.from('discord_member_progress').select('discord_user_id,xp,level,reputation').eq('guild_id',i.guildId).order('xp',{ascending:false}).limit(10);
+      if(error) throw error;
+      const body=(data||[]).map((x,n)=>`**${n+1}.** <@${x.discord_user_id}> — Level **${x.level}**, **${x.xp} XP**, ⭐ ${x.reputation}`).join('\\n')||'No XP records yet. Chat participation earns XP over time.';
+      return i.reply({embeds:[embed('🏆 Solace Community Leaderboard',body)]});
+    }
+    if(cmd==='apply') {
+      const position=clean(i.options.getString('position'),80), mc=clean(i.options.getString('minecraft_username'),16), answers=clean(i.options.getString('answers'),1800);
+      const {data:existing,error:lookupError}=await supabase.from('discord_staff_applications').select('id').eq('guild_id',i.guildId).eq('discord_user_id',i.user.id).in('status',['SUBMITTED','REVIEWING','INTERVIEW','ON_HOLD']).limit(1);
+      if(lookupError) throw lookupError;
+      if(existing?.length) return i.reply({content:'You already have an active staff application. Please wait for the team to review it.',ephemeral:true});
+      const {error}=await supabase.from('discord_staff_applications').insert({guild_id:i.guildId,discord_user_id:i.user.id,discord_tag:i.user.tag,minecraft_username:mc,position,answers:{response:answers}});
+      if(error) throw error;
+      return i.reply({content:'Your staff application has been submitted privately. Staff will review it in the Control Centre.',ephemeral:true});
+    }
+    if(cmd==='reputation') {
+      const target=i.options.getUser('member'), points=i.options.getInteger('points'), reason=clean(i.options.getString('reason'),300);
+      if(target.bot||target.id===i.user.id) return i.reply({content:'Reputation changes must be for another community member.',ephemeral:true});
+      const {data:old,error:readError}=await supabase.from('discord_member_progress').select('reputation').eq('guild_id',i.guildId).eq('discord_user_id',target.id).maybeSingle();
+      if(readError) throw readError;
+      const reputation=Math.max(0,Math.min(10000,(old?.reputation||0)+points));
+      const {error}=await supabase.from('discord_member_progress').upsert({guild_id:i.guildId,discord_user_id:target.id,reputation,updated_at:new Date().toISOString()},{onConflict:'guild_id,discord_user_id'});
+      if(error) throw error;
+      await supabase.from('discord_staff_records').insert({guild_id:i.guildId,discord_user_id:target.id,action:'REPUTATION_CHANGE',details:{points,reason,newTotal:reputation},actor_id:i.user.id});
+      return i.reply({content:`Updated ${target.username}'s reputation to **${reputation}**. Reason: ${reason}`});
+    }
+    if(cmd==='event-register') {
+      const eventId=i.options.getString('event_id'), mc=clean(i.options.getString('minecraft_username'),16);
+      if(!/^[A-Za-z0-9_]{3,16}$/.test(mc)) return i.reply({content:'Enter a valid Minecraft username.',ephemeral:true});
+      const {data:event,error:eventError}=await supabase.from('server_events').select('id,title').eq('id',eventId).maybeSingle();
+      if(eventError) throw eventError;
+      if(!event) return i.reply({content:'That event was not found.',ephemeral:true});
+      const {data:registration,error}=await supabase.rpc('solace_register_discord_event',{p_event_id:eventId,p_discord_user_id:i.user.id,p_minecraft_username:mc});
+      if(error) {
+        const message=error.message||'';
+        const friendly=message.includes('ALREADY_REGISTERED')?'You are already registered for this event.':message.includes('EVENT_FULL')?'This event is full and its waitlist is closed.':message.includes('EVENT_UNAVAILABLE')?'That event is unavailable for registration.':'Registration could not be completed. Please contact staff.';
+        return i.reply({content:friendly,ephemeral:true});
+      }
+      return i.reply({content:registration.status==='WAITLIST'?'You are #'+registration.waitlist_position+' on the waitlist for **'+clean(event.title,120)+'**.':'You are registered for **'+clean(event.title,120)+'**. Minecraft name: **'+mc+'**.',ephemeral:true});
+    }
+    if(cmd==='event-unregister') {
+      const eventId=i.options.getString('event_id');
+      const {data:registration,error:readError}=await supabase.from('discord_event_registrations').select('id,status').eq('event_id',eventId).eq('discord_user_id',i.user.id).maybeSingle();
+      if(readError) throw readError;
+      if(!registration||!['REGISTERED','WAITLIST'].includes(registration.status)) return i.reply({content:'You do not have an active registration for that event.',ephemeral:true});
+      const {error}=await supabase.from('discord_event_registrations').update({status:'CANCELLED'}).eq('id',registration.id);
+      if(error) throw error;
+      const {data:promoted,error:promoteError}=await supabase.rpc('solace_promote_event_waitlist',{p_event_id:eventId});
+      if(promoteError) throw promoteError;
+      return i.reply({content:'Your event registration has been cancelled.'+(promoted?.promoted?' A place has opened; the next waitlisted member will be notified by the bot.':''),ephemeral:true});
+    }
+    if(cmd==='rewards') {
+      const {data,error}=await supabase.from('discord_rewards').select('id,name,description,cost_xp').eq('guild_id',i.guildId).eq('enabled',true).order('cost_xp',{ascending:true}).limit(20);
+      if(error) throw error;
+      const body=(data||[]).map(x=>'**'+clean(x.name,80)+'** — '+x.cost_xp+' XP\nID: '+x.id+'\n'+clean(x.description,180)).join('\n\n')||'No rewards are available yet.';
+      return i.reply({embeds:[embed('Solace Community Rewards',body)],ephemeral:true});
+    }
+    if(cmd==='redeem') {
+      const rewardId=i.options.getString('reward_id');
+      if(!/^[0-9a-f-]{36}$/i.test(rewardId)) return i.reply({content:'Enter a valid reward ID from /rewards.',ephemeral:true});
+      const {data,error}=await supabase.rpc('solace_redeem_discord_reward',{p_reward_id:rewardId,p_guild_id:i.guildId,p_discord_user_id:i.user.id});
+      if(error) {
+        const message=error.message||'';
+        return i.reply({content:message.includes('NOT_ENOUGH_XP')?'You do not have enough XP for that reward.':message.includes('REWARD_UNAVAILABLE')?'That reward is unavailable.':'Redemption could not be completed.',ephemeral:true});
+      }
+      return i.reply({content:'Your request for **'+clean(data.reward,100)+'** was submitted. '+data.cost_xp+' XP is reserved until staff approve or reject it. Redemption: '+data.id,ephemeral:true});
+    }
+    if(cmd==='reward-review') {
+      const id=i.options.getString('redemption_id'), approve=i.options.getBoolean('approve'), note=clean(i.options.getString('note'),1000);
+      const {data:owned}=await supabase.from('discord_reward_redemptions').select('id,guild_id').eq('id',id).maybeSingle();
+      if(!owned||owned.guild_id!==i.guildId) return i.reply({content:'Redemption not found in this server.',ephemeral:true});
+      const {data,error}=await supabase.rpc('solace_review_discord_reward',{p_redemption_id:id,p_reviewer:i.user.id,p_approve:approve,p_note:note});
+      if(error) throw error;
+      if(approve) {
+        const {data:reward}=await supabase.from('discord_rewards').select('role_id').eq('id',data.reward_id).maybeSingle();
+        if(reward?.role_id) {
+          const member=await i.guild.members.fetch(data.discord_user_id).catch(()=>null);
+          if(member) {
+            await member.roles.add(reward.role_id,'Approved SolaceCore community reward');
+            await supabase.from('discord_reward_redemptions').update({role_granted_at:new Date().toISOString(),role_grant_error:null}).eq('id',id);
+          }
+        }
+      }
+      const user=await client.users.fetch(data.discord_user_id).catch(()=>null);
+      if(user) await user.send(approve?'Your SolaceCore reward redemption was approved.':'Your SolaceCore reward redemption was declined and the XP was refunded.').catch(()=>{});
+      return i.reply({content:'Redemption '+data.status.toLowerCase()+'.',ephemeral:true});
+    }
+
+    if(cmd==='event-teams') {
+      const eventId=i.options.getString('event_id'), enabled=i.options.getBoolean('enabled');
+      const {data:event,error:eventError}=await supabase.from('server_events').select('id,title').eq('id',eventId).maybeSingle();
+      if(eventError) throw eventError;
+      if(!event) return i.reply({content:'Event not found.',ephemeral:true});
+      const {error}=await supabase.from('discord_event_team_settings').upsert({event_id:eventId,guild_id:i.guildId,teams_enabled:enabled,updated_by:i.user.id,updated_at:new Date().toISOString()},{onConflict:'event_id'});
+      if(error) throw error;
+      return i.reply({content:'Teams are now '+(enabled?'enabled':'disabled')+' for '+clean(event.title,100)+'. Existing teams and channels are preserved.',ephemeral:true});
+    }
+    if(cmd==='team-create') {
+      const eventId=i.options.getString('event_id'), teamName=clean(i.options.getString('name'),70);
+      if(!teamName) return i.reply({content:'Enter a valid team name.',ephemeral:true});
+      const {data:event,error:eventError}=await supabase.from('server_events').select('id,title').eq('id',eventId).maybeSingle();
+      if(eventError) throw eventError;
+      if(!event) return i.reply({content:'Event not found.',ephemeral:true});
+      const {data:setting,error:settingError}=await supabase.from('discord_event_team_settings').select('teams_enabled').eq('event_id',eventId).eq('guild_id',i.guildId).maybeSingle();
+      if(settingError) throw settingError;
+      if(!setting?.teams_enabled) return i.reply({content:'Teams are disabled for this event. Staff must enable them first with /event-teams.',ephemeral:true});
+      const {data:existing,error:existingError}=await supabase.from('discord_event_teams').select('id').eq('event_id',eventId).ilike('name',teamName).maybeSingle();
+      if(existingError) throw existingError;
+      if(existing) return i.reply({content:'A team with that name already exists for this event.',ephemeral:true});
+      const slug=v=>clean(v,80).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,80)||'event';
+      const categoryName=clean(event.title,90);
+      const s=await getSettings(i.guildId);
+      const staffIds=['Solace Staff','Solace Moderator','Solace Admin'].map(name=>s.roles?.[name]).filter(Boolean);
+      let category=i.guild.channels.cache.find(c=>c.type===ChannelType.GuildCategory&&c.name.toLowerCase()===categoryName.toLowerCase());
+      if(!category) {
+        category=await i.guild.channels.create({name:categoryName,type:ChannelType.GuildCategory,permissionOverwrites:[
+          {id:i.guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},
+          ...staffIds.map(id=>({id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.SendMessages,PermissionFlagsBits.Connect]}))
+        ],reason:'SolaceCore event team category'});
+      }
+      const teamSlug=slug(teamName);
+      if(i.guild.channels.cache.find(c=>c.parentId===category.id&&c.name===teamSlug)) return i.reply({content:'A channel with that team name already exists in this event category. Review it before creating the team.',ephemeral:true});
+      const textChannel=await i.guild.channels.create({name:teamSlug,type:ChannelType.GuildText,parent:category.id,topic:'Private team channel for '+teamName+' • '+event.title,permissionOverwrites:[
+        {id:i.guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},
+        ...staffIds.map(id=>({id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.SendMessages]})),
+        {id:i.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]}
+      ],reason:'SolaceCore event team'});
+      let voiceChannel;
+      try {
+        voiceChannel=await i.guild.channels.create({name:(teamSlug+'-vc').slice(0,100),type:ChannelType.GuildVoice,parent:category.id,permissionOverwrites:[
+          {id:i.guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.Connect]},
+          ...staffIds.map(id=>({id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.Connect]})),
+          {id:i.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.Connect]}
+        ],reason:'SolaceCore event team voice'});
+        const {data:team,error}=await supabase.from('discord_event_teams').insert({event_id:eventId,guild_id:i.guildId,name:teamName,category_id:category.id,text_channel_id:textChannel.id,voice_channel_id:voiceChannel.id,created_by:i.user.id}).select('*').single();
+        if(error) throw error;
+        const {error:memberError}=await supabase.from('discord_event_team_members').insert({team_id:team.id,event_id:eventId,guild_id:i.guildId,discord_user_id:i.user.id});
+        if(memberError) throw memberError;
+        return i.reply({content:'Created '+teamName+' for '+clean(event.title,100)+'. '+textChannel+' • '+voiceChannel+'. You were added as the first member. Team ID: '+team.id+'. Captain selection is by team vote.',ephemeral:true});
+      } catch(error) {
+        await textChannel.delete('Rollback incomplete SolaceCore team creation').catch(()=>{});
+        if(voiceChannel) await voiceChannel.delete('Rollback incomplete SolaceCore team creation').catch(()=>{});
+        throw error;
+      }
+    }
+    if(cmd==='team-join') {
+      const team=await eventTeamForGuild(i.options.getString('team_id'),i.guildId);
+      if(!team) return i.reply({content:'Team not found in this server.',ephemeral:true});
+      const {data:setting}=await supabase.from('discord_event_team_settings').select('teams_enabled').eq('event_id',team.event_id).maybeSingle();
+      if(!setting?.teams_enabled) return i.reply({content:'Team joining is currently disabled for this event.',ephemeral:true});
+      const {error}=await supabase.from('discord_event_team_members').insert({team_id:team.id,event_id:team.event_id,guild_id:i.guildId,discord_user_id:i.user.id});
+      if(error) return i.reply({content:error.code==='23505'?'You are already on a team for this event.':'Could not join this team.',ephemeral:true});
+      await syncTeamChannelAccess(i.guild,team,i.user.id,true);
+      return i.reply({content:'You joined '+clean(team.name,80)+'. Your private team text and voice channels are ready.',ephemeral:true});
+    }
+    if(cmd==='team-leave') {
+      const team=await eventTeamForGuild(i.options.getString('team_id'),i.guildId);
+      if(!team) return i.reply({content:'Team not found in this server.',ephemeral:true});
+      if(team.captain_discord_user_id===i.user.id) return i.reply({content:'The elected captain cannot leave until staff appoints a replacement or closes the team.',ephemeral:true});
+      const {data:member,error}=await supabase.from('discord_event_team_members').delete().eq('team_id',team.id).eq('discord_user_id',i.user.id).select('id').maybeSingle();
+      if(error) throw error;
+      if(!member) return i.reply({content:'You are not a member of that team.',ephemeral:true});
+      await syncTeamChannelAccess(i.guild,team,i.user.id,false);
+      return i.reply({content:'You left '+clean(team.name,80)+' and lost access to its private channels.',ephemeral:true});
+    }
+
+    if(cmd==='team-member-add'||cmd==='team-member-remove') {
+      const team=await eventTeamForGuild(i.options.getString('team_id'),i.guildId), target=i.options.getUser('member');
+      if(!team) return i.reply({content:'Team not found in this server.',ephemeral:true});
+      if(cmd==='team-member-add') {
+        const {error}=await supabase.from('discord_event_team_members').insert({team_id:team.id,event_id:team.event_id,guild_id:i.guildId,discord_user_id:target.id});
+        if(error) return i.reply({content:error.code==='23505'?'That member is already on a team for this event.':'Could not add that member.',ephemeral:true});
+        await syncTeamChannelAccess(i.guild,team,target.id,true);
+        return i.reply({content:'Added '+target+' to '+clean(team.name,80)+' and granted private channel access.',ephemeral:true});
+      }
+      const {data:removed,error}=await supabase.from('discord_event_team_members').delete().eq('team_id',team.id).eq('discord_user_id',target.id).select('id').maybeSingle();
+      if(error) throw error;
+      if(!removed) return i.reply({content:'That member is not on this team.',ephemeral:true});
+      if(team.captain_discord_user_id===target.id) {
+        const {error:captainError}=await supabase.from('discord_event_teams').update({captain_discord_user_id:null}).eq('id',team.id);
+        if(captainError) throw captainError;
+      }
+      await syncTeamChannelAccess(i.guild,team,target.id,false);
+      return i.reply({content:'Removed '+target+' from '+clean(team.name,80)+' and revoked private channel access.',ephemeral:true});
+    }
+    if(cmd==='team-list') {
+      const eventId=i.options.getString('event_id');
+      const {data:event}=await supabase.from('server_events').select('title').eq('id',eventId).maybeSingle();
+      if(!event) return i.reply({content:'Event not found.',ephemeral:true});
+      const {data:teams,error}=await supabase.from('discord_event_teams').select('id,name,captain_discord_user_id,text_channel_id').eq('event_id',eventId).eq('guild_id',i.guildId).order('created_at');
+      if(error) throw error;
+      const lines=[];
+      for(const team of teams||[]) {
+        const {count,error:countError}=await supabase.from('discord_event_team_members').select('id',{count:'exact',head:true}).eq('team_id',team.id);
+        if(countError) throw countError;
+        lines.push('**'+clean(team.name,80)+'** — '+(team.captain_discord_user_id?'<@'+team.captain_discord_user_id+'>':'No captain')+' • '+(count||0)+' members'+(team.text_channel_id?' • <#'+team.text_channel_id+'>':'')+'\nID: '+team.id);
+      }
+      return i.reply({embeds:[embed('Teams • '+clean(event.title,100),lines.join('\n\n')||'No teams created yet.')],ephemeral:true});
+    }
+    if(cmd==='team-vote-open') {
+      const team=await eventTeamForGuild(i.options.getString('team_id'),i.guildId);
+      if(!team) return i.reply({content:'Team not found in this server.',ephemeral:true});
+      const {data:members,error}=await supabase.from('discord_event_team_members').select('discord_user_id').eq('team_id',team.id);
+      if(error) throw error;
+      if((members||[]).length<2) return i.reply({content:'At least two team members are needed for a captain election.',ephemeral:true});
+      const {error:updateError}=await supabase.from('discord_event_teams').update({captain_vote_open:true}).eq('id',team.id);
+      if(updateError) throw updateError;
+      const {error:clearError}=await supabase.from('discord_event_team_votes').delete().eq('team_id',team.id);
+      if(clearError) throw clearError;
+      const channel=team.text_channel_id?await i.guild.channels.fetch(team.text_channel_id).catch(()=>null):null;
+      if(channel?.isTextBased()) await channel.send({embeds:[embed('Captain election • '+clean(team.name,80),'Voting is open. Team members can use /team-vote with their chosen candidate. One vote per member; votes can be changed until staff closes the election.')]});
+      return i.reply({content:'Captain election opened for '+clean(team.name,80)+'. Team members can vote with /team-vote.',ephemeral:true});
+    }
+    if(cmd==='team-vote') {
+      const team=await eventTeamForGuild(i.options.getString('team_id'),i.guildId), candidate=i.options.getUser('candidate');
+      if(!team) return i.reply({content:'Team not found in this server.',ephemeral:true});
+      if(!team.captain_vote_open) return i.reply({content:'Captain voting is not open for this team.',ephemeral:true});
+      const {data:voter}=await supabase.from('discord_event_team_members').select('id').eq('team_id',team.id).eq('discord_user_id',i.user.id).maybeSingle();
+      const {data:eligible}=await supabase.from('discord_event_team_members').select('id').eq('team_id',team.id).eq('discord_user_id',candidate.id).maybeSingle();
+      if(!voter) return i.reply({content:'Only current team members can vote.',ephemeral:true});
+      if(!eligible||candidate.bot) return i.reply({content:'You can only vote for a real member of your team.',ephemeral:true});
+      const {error}=await supabase.from('discord_event_team_votes').upsert({team_id:team.id,voter_discord_user_id:i.user.id,candidate_discord_user_id:candidate.id},{onConflict:'team_id,voter_discord_user_id'});
+      if(error) throw error;
+      return i.reply({content:'Your vote for <@'+candidate.id+'> has been recorded. You can change it until voting closes.',ephemeral:true});
+    }
+    if(cmd==='team-vote-close') {
+      const team=await eventTeamForGuild(i.options.getString('team_id'),i.guildId);
+      if(!team) return i.reply({content:'Team not found in this server.',ephemeral:true});
+      const {data:votes,error}=await supabase.from('discord_event_team_votes').select('candidate_discord_user_id').eq('team_id',team.id);
+      if(error) throw error;
+      const counts=new Map(); for(const vote of votes||[]) counts.set(vote.candidate_discord_user_id,(counts.get(vote.candidate_discord_user_id)||0)+1);
+      const ranked=[...counts.entries()].sort((a,b)=>b[1]-a[1]);
+      const {error:closeError}=await supabase.from('discord_event_teams').update({captain_vote_open:false}).eq('id',team.id);
+      if(closeError) throw closeError;
+      if(!ranked.length||(ranked.length>1&&ranked[0][1]===ranked[1][1])) return i.reply({content:'Voting closed with no clear winner (no votes or a tie). Staff can reopen a fresh election.',ephemeral:true});
+      const winner=ranked[0][0];
+      const {error:updateError}=await supabase.from('discord_event_teams').update({captain_discord_user_id:winner}).eq('id',team.id);
+      if(updateError) throw updateError;
+      const channel=team.text_channel_id?await i.guild.channels.fetch(team.text_channel_id).catch(()=>null):null;
+      if(channel?.isTextBased()) await channel.send({embeds:[embed('New team captain','<@'+winner+'> was elected captain of '+clean(team.name,80)+' with '+ranked[0][1]+' vote(s).')]});
+      return i.reply({content:'<@'+winner+'> is now the elected captain of '+clean(team.name,80)+'.',ephemeral:false});
+    }
+    if(cmd==='bracket-manual-create') {
+      const eventId=i.options.getString('event_id'), name=clean(i.options.getString('name'),100);
+      const {data:event,error:eventError}=await supabase.from('server_events').select('id').eq('id',eventId).maybeSingle();
+      if(eventError) throw eventError;
+      if(!event) return i.reply({content:'Event not found.',ephemeral:true});
+      const {data:bracket,error}=await supabase.from('discord_event_brackets').insert({event_id:eventId,guild_id:i.guildId,name,created_by:i.user.id}).select('id').single();
+      if(error) throw error;
+      return i.reply({content:'Created empty manual bracket '+name+'. Add seeded matchups with /bracket-manual-match. Bracket ID: '+bracket.id,ephemeral:true});
+    }
+    if(cmd==='bracket-manual-match') {
+      const bracketId=i.options.getString('bracket_id'), round=i.options.getInteger('round'), number=i.options.getInteger('match_number');
+      const a=i.options.getUser('participant_a'), b=i.options.getUser('participant_b');
+      if(!a&&!b) return i.reply({content:'Select at least one participant.',ephemeral:true});
+      if(a?.bot||b?.bot) return i.reply({content:'Bots cannot be bracket participants.',ephemeral:true});
+      const {data:bracket,error:bracketError}=await supabase.from('discord_event_brackets').select('id,event_id,guild_id').eq('id',bracketId).maybeSingle();
+      if(bracketError) throw bracketError;
+      if(!bracket||bracket.guild_id!==i.guildId) return i.reply({content:'Bracket not found in this server.',ephemeral:true});
+      const {data:existing,error:existingError}=await supabase.from('discord_event_bracket_matches').select('id').eq('bracket_id',bracketId).eq('round_number',round).eq('match_number',number).maybeSingle();
+      if(existingError) throw existingError;
+      if(existing) return i.reply({content:'That round/match slot already exists. Choose another slot; existing match data was not overwritten.',ephemeral:true});
+      const {data:match,error}=await supabase.from('discord_event_bracket_matches').insert({bracket_id:bracketId,round_number:round,match_number:number,participant_a:a?.id||null,participant_b:b?.id||null,status:a&&b?'PENDING':'BYE',winner_discord_user_id:a&&!b?a.id:b&&!a?b.id:null}).select('id').single();
+      if(error) throw error;
+      if(!a||!b) { const {error:propagateError}=await supabase.rpc('solace_propagate_bracket_match',{p_match_id:match.id}); if(propagateError) throw propagateError; }
+      return i.reply({content:'Added manual matchup for round '+round+', match '+number+'. Match ID: '+match.id,ephemeral:true});
+    }
+    if(cmd==='bracket-create') {
+      const eventId=i.options.getString('event_id'), name=clean(i.options.getString('name'),100);
+      const {data:entrants,error:entrantError}=await supabase.from('discord_event_registrations').select('discord_user_id').eq('event_id',eventId).in('status',['REGISTERED','CHECKED_IN']).order('created_at',{ascending:true});
+      if(entrantError) throw entrantError;
+      if(!entrants||entrants.length<2) return i.reply({content:'At least two registered players are required.',ephemeral:true});
+      const size=2**Math.ceil(Math.log2(entrants.length)), rounds=Math.log2(size);
+      const {data:bracket,error}=await supabase.from('discord_event_brackets').insert({event_id:eventId,guild_id:i.guildId,name,created_by:i.user.id}).select('id').single();
+      if(error) throw error;
+      const matches=[];
+      for(let round=1;round<=rounds;round++) {
+        const count=size/(2**round);
+        for(let number=1;number<=count;number++) {
+          if(round===1) {
+            const a=entrants[(number-1)*2]?.discord_user_id||null, b=entrants[(number-1)*2+1]?.discord_user_id||null;
+            const status=a&&b?'PENDING':a||b?'BYE':'EMPTY';
+            matches.push({bracket_id:bracket.id,round_number:round,match_number:number,participant_a:a,participant_b:b,status,winner_discord_user_id:status==='BYE'?(a||b):null});
+          } else matches.push({bracket_id:bracket.id,round_number:round,match_number:number,participant_a:null,participant_b:null,status:'PENDING'});
+        }
+      }
+      const {data:created,error:matchError}=await supabase.from('discord_event_bracket_matches').insert(matches).select('id,status');
+      if(matchError) throw matchError;
+      for(const m of created.filter(x=>['BYE','EMPTY'].includes(x.status))) {
+        const {error:propagateError}=await supabase.rpc('solace_propagate_bracket_match',{p_match_id:m.id});
+        if(propagateError) throw propagateError;
+      }
+      return i.reply({content:'Created **'+name+'** with '+entrants.length+' entrants and '+created.length+' match slots. Bracket ID: '+bracket.id,ephemeral:true});
+    }
+    if(cmd==='bracket-result') {
+      const matchId=i.options.getString('match_id'), winner=i.options.getUser('winner'), note=clean(i.options.getString('note'),1000);
+      const {data:match}=await supabase.from('discord_event_bracket_matches').select('bracket_id').eq('id',matchId).maybeSingle();
+      const {data:bracket}=match?await supabase.from('discord_event_brackets').select('guild_id').eq('id',match.bracket_id).maybeSingle():{data:null};
+      if(!bracket||bracket.guild_id!==i.guildId) return i.reply({content:'Match not found in this server.',ephemeral:true});
+      const {data,error}=await supabase.rpc('solace_record_bracket_winner',{p_match_id:matchId,p_winner_discord_user_id:winner.id,p_note:note});
+      if(error) return i.reply({content:error.message.includes('WINNER_NOT_IN_MATCH')?'That member is not in this match.':'Could not record this result. Check the match ID and status.',ephemeral:true});
+      return i.reply({content:'Result recorded. <@'+winner.id+'> advances to the next round.',ephemeral:true});
+    }
+    if(cmd==='staff-interview') {
+      const target=i.options.getUser('member'), scheduledAt=new Date(i.options.getString('scheduled_at'));
+      if(!Number.isFinite(scheduledAt.getTime())||scheduledAt.getTime()<Date.now()+5*60*1000) return i.reply({content:'Choose a valid interview time at least five minutes in the future.',ephemeral:true});
+      const channel=i.options.getChannel('channel'), notes=clean(i.options.getString('notes'),1000);
+      const {data,error}=await supabase.from('discord_staff_interviews').insert({guild_id:i.guildId,candidate_discord_user_id:target.id,interviewer_discord_user_id:i.user.id,scheduled_at:scheduledAt.toISOString(),channel_id:channel?.id||null,notes}).select('id').single();
+      if(error) throw error;
+      await target.send('A SolaceCore staff interview has been scheduled for <t:'+Math.floor(scheduledAt.getTime()/1000)+':F>.'+(channel?' Join '+channel.toString()+'.':'')).catch(()=>{});
+      const {error:recordError}=await supabase.from('discord_staff_records').insert({guild_id:i.guildId,discord_user_id:target.id,action:'INTERVIEW_SCHEDULED',details:{interview_id:data.id,scheduled_at:scheduledAt.toISOString(),channel_id:channel?.id||null,notes},actor_id:i.user.id});
+      if(recordError) logError('interview audit',recordError);
+      return i.reply({content:'Interview scheduled for '+target.tag+' at <t:'+Math.floor(scheduledAt.getTime()/1000)+':F>. ID: '+data.id,ephemeral:true});
+    }
+    if(cmd==='staff-leave') {
+      const starts=new Date(i.options.getString('starts_at')), endsRaw=i.options.getString('ends_at'), ends=endsRaw?new Date(endsRaw):null, reason=clean(i.options.getString('reason'),500);
+      if(!Number.isFinite(starts.getTime())||starts.getTime()<Date.now()-60000||(ends&&(!Number.isFinite(ends.getTime())||ends<=starts))) return i.reply({content:'Provide valid leave dates; the end must be after the start.',ephemeral:true});
+      const {data,error}=await supabase.from('discord_staff_leave_requests').insert({guild_id:i.guildId,discord_user_id:i.user.id,starts_at:starts.toISOString(),ends_at:ends?.toISOString()||null,reason}).select('id').single();
+      if(error) throw error;
+      return i.reply({content:'Your leave request has been submitted for staff review. ID: '+data.id,ephemeral:true});
+    }
+    if(cmd==='staff-leave-review') {
+      const id=i.options.getString('request_id'), decision=i.options.getString('decision'), note=clean(i.options.getString('note'),1000);
+      const {data,error}=await supabase.from('discord_staff_leave_requests').update({status:decision,reviewed_by:i.user.id,reviewed_at:new Date().toISOString()}).eq('id',id).eq('guild_id',i.guildId).eq('status','PENDING').select('discord_user_id').maybeSingle();
+      if(error) throw error;
+      if(!data) return i.reply({content:'Leave request not found or already reviewed.',ephemeral:true});
+      const {error:recordError}=await supabase.from('discord_staff_records').insert({guild_id:i.guildId,discord_user_id:data.discord_user_id,action:'LEAVE_'+decision,details:{request_id:id,note},actor_id:i.user.id});
+      if(recordError) logError('leave review record',recordError);
+      const user=await client.users.fetch(data.discord_user_id).catch(()=>null);
+      if(user) await user.send('Your SolaceCore leave request was '+decision.toLowerCase()+'.').catch(()=>{});
+      return i.reply({content:'Leave request '+decision.toLowerCase()+'.',ephemeral:true});
+    }
+    if(cmd==='staff-action'||cmd==='staff-record') {
+      const target=i.options.getUser('member'), action=i.options.getString('action'), details=clean(i.options.getString('details'),1000);
+      const role=cmd==='staff-action'?i.options.getRole('role'):null;
+      const member=await i.guild.members.fetch(target.id).catch(()=>null);
+      if(role&&member&&['PROMOTION','LEAVE_START','LEAVE_END'].includes(action)) {
+        if(action==='LEAVE_START') await member.roles.remove(role,'SolaceCore approved staff leave');
+        else await member.roles.add(role,'SolaceCore staff workflow');
+      }
+      const {error}=await supabase.from('discord_staff_records').insert({guild_id:i.guildId,discord_user_id:target.id,action,details:{notes:details,role_id:role?.id||null},actor_id:i.user.id});
+      if(error) throw error;
+      return i.reply({content:'Recorded **'+action.replace('_',' ')+'** for '+target.tag+'.'+(role?' Discord role updated.':''),ephemeral:true});
+    }
+    if(cmd==='raid-protection') {
+      const settings=await getSettings(), current=settings.raidProtection||{enabled:true,threshold:8,windowSeconds:30,minAccountAgeDays:7,quarantineRoleId:null};
+      const enabled=i.options.getBoolean('enabled'), threshold=i.options.getInteger('threshold'), windowSeconds=i.options.getInteger('window_seconds'), minDays=i.options.getInteger('min_account_days'), role=i.options.getRole('quarantine_role');
+      if(enabled===null&&threshold===null&&windowSeconds===null&&minDays===null&&!role) return i.reply({content:'Raid protection '+(current.enabled?'enabled':'disabled')+'; threshold '+current.threshold+' joins / '+current.windowSeconds+'s; quarantine accounts younger than '+current.minAccountAgeDays+' days. '+(current.quarantineRoleId?'Quarantine role configured.':'No quarantine role configured.'),ephemeral:true});
+      const next={...settings,raidProtection:{...current,...(enabled===null?{}:{enabled}),...(threshold===null?{}:{threshold}),...(windowSeconds===null?{}:{windowSeconds}),...(minDays===null?{}:{minAccountAgeDays:minDays}),...(role?{quarantineRoleId:role.id}:{})}};
+      await saveSettings(next,i.user.id,i.guildId);
+      return i.reply({content:'Raid protection settings saved. Quarantine applies only when enabled and a role is configured.',ephemeral:true});
+    }
+    if(cmd==='minecraft-leaderboard') {
+      const metric=i.options.getString('metric');
+      const {data:stats,error}=await supabase.from('player_stats').select('player_uuid,kills,playtime_seconds').order(metric,{ascending:false}).limit(10);
+      if(error) throw error;
+      const ids=(stats||[]).map(x=>x.player_uuid);
+      const {data:profiles,error:profileError}=ids.length?await supabase.from('player_profiles').select('player_uuid,player_name').in('player_uuid',ids):{data:[],error:null};
+      if(profileError) throw profileError;
+      const names=new Map((profiles||[]).map(x=>[x.player_uuid,x.player_name]));
+      const body=(stats||[]).map((x,n)=>'**'+(n+1)+'.** '+clean(names.get(x.player_uuid)||x.player_uuid,32)+' — '+(metric==='kills'?x.kills+' kills':Math.floor((x.playtime_seconds||0)/3600)+' hours')).join('\n')||'No Minecraft statistics have synced yet.';
+      return i.reply({embeds:[embed('Minecraft Leaderboard',body)]});
+    }
+  } catch(error) { logError('command '+cmd,error); if(i.deferred||i.replied) return i.followUp({content:'That action failed. Check bot logs; no success is being reported.',ephemeral:true}).catch(()=>{}); return i.reply({content:'That action failed. Check bot logs.',ephemeral:true}).catch(()=>{}); }
+}
+
+const xpCooldown = new Map();
+const recentJoins = new Map();
+
+async function syncApprovedRewardRoles() {
+  const {data:rows,error}=await supabase.from('discord_reward_redemptions')
+    .select('id,guild_id,discord_user_id,reward_id')
+    .eq('status','APPROVED').is('role_granted_at',null).limit(25);
+  if(error) throw error;
+  for(const row of rows||[]) {
+    try {
+      const {data:reward,error:rewardError}=await supabase.from('discord_rewards').select('role_id')
+        .eq('id',row.reward_id).maybeSingle();
+      if(rewardError) throw rewardError;
+      if(!reward?.role_id) {
+        await supabase.from('discord_reward_redemptions').update({role_granted_at:new Date().toISOString(),role_grant_error:null}).eq('id',row.id);
+        continue;
+      }
+      const guild=client.guilds.cache.get(row.guild_id)||await client.guilds.fetch(row.guild_id);
+      const member=await guild.members.fetch(row.discord_user_id);
+      const role=guild.roles.cache.get(reward.role_id);
+      if(!role||!role.editable) throw new Error('Configured reward role is missing or not manageable by the bot.');
+      await member.roles.add(role,'Approved SolaceCore community reward');
+      await supabase.from('discord_reward_redemptions').update({role_granted_at:new Date().toISOString(),role_grant_error:null}).eq('id',row.id);
+    } catch(e) {
+      await supabase.from('discord_reward_redemptions').update({role_grant_error:clean(e?.message||'Role grant failed',500)}).eq('id',row.id);
+      logError('approved reward role delivery',e);
+    }
+  }
+}
+
+async function syncEventWaitlistNotifications() {
+  const {data:rows,error}=await supabase.from('discord_event_registrations')
+    .select('id,discord_user_id,event_id')
+    .not('promoted_at','is',null).is('promotion_notified_at',null).limit(25);
+  if(error) throw error;
+  for(const row of rows||[]) {
+    const user=await client.users.fetch(row.discord_user_id).catch(()=>null);
+    if(user) await user.send('A place has opened and you have been promoted from the SolaceCore event waitlist.').catch(e=>logError('waitlist promotion DM',e));
+    await supabase.from('discord_event_registrations')
+      .update({promotion_notified_at:new Date().toISOString()}).eq('id',row.id).is('promotion_notified_at',null);
+  }
+}
+
+async function syncMinecraftRelay() {
+  const s=await getSettings(), channelId=s.chatRelayChannelId;
+  if(!channelId) return;
+  const channel=await client.channels.fetch(channelId).catch(()=>null);
+  if(!channel?.isTextBased()) return;
+  const {data,error}=await supabase.from('discord_chat_relay').select('id,minecraft_username,message').eq('guild_id',guildId).eq('direction','MINECRAFT_TO_DISCORD').is('delivered_at',null).order('created_at',{ascending:true}).limit(20);
+  if(error) throw error;
+  for(const row of data||[]) {
+    const msg=await channel.send({content:`**[Minecraft] ${clean(row.minecraft_username,16)||'Player'}:** ${clean(row.message,1500)}`,allowedMentions:{parse:[]}});
+    await supabase.from('discord_chat_relay').update({delivered_at:new Date().toISOString(),discord_message_id:msg.id}).eq('id',row.id);
+  }
+}
+
+client.once('ready',async()=>{
+  console.log(`[SolaceCore Discord] Online as ${client.user.tag}`);
+  try { const rest=new REST({version:'10'}).setToken(env.DISCORD_BOT_TOKEN); await rest.put(Routes.applicationGuildCommands(client.user.id,guildId),{body:commands}); console.log('[SolaceCore Discord] Guild slash commands registered.'); }
+  catch(e){logError('register commands',e);}
+  await postEventMirror().catch(e=>logError('event sync',e));
+  setInterval(()=>postEventMirror().catch(e=>logError('event sync',e)),Math.max(15000,Number(env.EVENT_POLL_MS||15000)));
+  setInterval(()=>syncMinecraftRelay().catch(e=>logError('Minecraft chat relay',e)),5000);
+  await syncEventWaitlistNotifications().catch(e=>logError('waitlist notifications',e));
+  setInterval(()=>syncEventWaitlistNotifications().catch(e=>logError('waitlist notifications',e)),10000);
+  await syncApprovedRewardRoles().catch(e=>logError('reward role sync',e));
+  setInterval(()=>syncApprovedRewardRoles().catch(e=>logError('reward role sync',e)),30000);
+});
+client.on('interactionCreate',i=>handleInteraction(i));
+client.on('voiceStateUpdate',async(oldState,newState)=>{
+  try {
+    const member=newState.member||oldState.member;if(!member)return;
+    const s=await getSettings(member.guild.id), generator=s.voiceGeneratorChannelId||s.channels?.voice;
+    if(newState.channelId===generator && oldState.channelId!==generator) {
+      const category=newState.channel?.parentId||null;
+      const room=await member.guild.channels.create({name:`🔊 ${member.user.username}'s room`,type:ChannelType.GuildVoice,parent:category,permissionOverwrites:[{id:member.guild.roles.everyone.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.Connect]},{id:member.id,allow:[PermissionFlagsBits.ManageChannels,PermissionFlagsBits.MoveMembers,PermissionFlagsBits.Connect]}],reason:'SolaceCore temporary voice room'});
+      await supabase.from('discord_voice_rooms').insert({guild_id:member.guild.id,channel_id:room.id,owner_user_id:member.id});
+      await member.voice.setChannel(room);
+    }
+    const left=oldState.channel;
+    if(left) {
+      const {data:record}=await supabase.from('discord_voice_rooms').select('id').eq('channel_id',left.id).maybeSingle();
+      if(record&&left.members.size===0) {
+        await supabase.from('discord_voice_rooms').delete().eq('channel_id',left.id);
+        await left.delete('Empty SolaceCore temporary voice room').catch(()=>{});
+      }
+    }
+  }catch(e){logError('temporary voice rooms',e);}
+});
+
+client.on('guildMemberAdd',async member=>{
+  try {
+    const now=Date.now(), settings=await getSettings(member.guild.id);
+    const raid=settings.raidProtection||{enabled:true,threshold:8,windowSeconds:30,minAccountAgeDays:7};
+    const previous=(recentJoins.get(member.guild.id)||[]).filter(x=>now-x.at<Number(raid.windowSeconds||30)*1000);
+    previous.push({at:now,userId:member.id});recentJoins.set(member.guild.id,previous);
+    const raidBurst=raid.enabled&&previous.length>=Number(raid.threshold||8);
+    if(raidBurst) {
+      const {error}=await supabase.from('discord_security_incidents').insert({guild_id:member.guild.id,incident_type:'JOIN_BURST',actor_user_id:member.id,severity:'HIGH',details:{joinsInWindow:previous.length,threshold:raid.threshold,windowSeconds:raid.windowSeconds,accountAgeDays:Math.floor((now-member.user.createdTimestamp)/86400000)}});
+      if(error) logError('raid incident log',error);
+      const logChannel=settings.modLogChannelId?await member.guild.channels.fetch(settings.modLogChannelId).catch(()=>null):null;
+      if(logChannel?.isTextBased()) await logChannel.send({embeds:[embed('Possible join raid detected',previous.length+' accounts joined within '+raid.windowSeconds+' seconds. Review the security incident log.',0xe6b422)]});
+    }
+    const accountAgeDays=(now-member.user.createdTimestamp)/86400000;
+    if(raidBurst&&raid.quarantineRoleId&&accountAgeDays<Number(raid.minAccountAgeDays??7)) {
+      const role=member.guild.roles.cache.get(raid.quarantineRoleId);
+      if(role&&role.editable) await member.roles.add(role,'SolaceCore configured new-account quarantine');
+      await supabase.from('discord_security_incidents').insert({guild_id:member.guild.id,incident_type:'NEW_ACCOUNT_QUARANTINED',actor_user_id:member.id,severity:'MEDIUM',details:{accountAgeDays:Math.floor(accountAgeDays),roleId:raid.quarantineRoleId}});
+    }
+  } catch(e){logError('join burst detection',e);}
+
+  try { const s=await getSettings(member.guild.id); const ch=s.channels?.announcements?await member.guild.channels.fetch(s.channels.announcements).catch(()=>null):null;
+    if(ch) await ch.send({embeds:[embed('Welcome to Solace SMP',`Welcome ${member} — read <#${s.channels.rules}> and enjoy your stay!`)]});
+    const roleId=s.roles?.['Solace Member']; if(roleId) await member.roles.add(roleId,'SolaceCore automatic member role');
+  } catch(e){logError('welcome',e);}
+});
+client.on('messageCreate',async message=>{
+  if(message.author.bot||!message.guild) return;
+  try {
+    const s=await getSettings(message.guild.id);
+    if(message.channelId===s.chatRelayChannelId && (message.content||'').trim()) {
+      const {error}=await supabase.from('discord_chat_relay').insert({guild_id:message.guild.id,discord_user_id:message.author.id,discord_tag:message.author.tag,direction:'DISCORD_TO_MINECRAFT',message:clean(message.content,1500)});
+      if(error) logError('Discord chat relay queue',error);
+    }
+    if((message.content||'').trim().length>=3) {
+      const key=message.guild.id+':'+message.author.id, now=Date.now(), last=xpCooldown.get(key)||0;
+      if(now-last>=60000) {
+        xpCooldown.set(key,now);
+        const {data:current,error:readError}=await supabase.from('discord_member_progress').select('xp').eq('guild_id',message.guild.id).eq('discord_user_id',message.author.id).maybeSingle();
+        if(readError) throw readError;
+        const xp=(current?.xp||0)+Math.floor(8+Math.random()*8), level=Math.floor(Math.sqrt(xp/100));
+        const {error}=await supabase.from('discord_member_progress').upsert({guild_id:message.guild.id,discord_user_id:message.author.id,xp,level,last_xp_at:new Date().toISOString(),updated_at:new Date().toISOString()},{onConflict:'guild_id,discord_user_id'});
+        if(error) throw error;
+        await supabase.from('discord_xp_transactions').insert({guild_id:message.guild.id,discord_user_id:message.author.id,amount:xp-(current?.xp||0),reason:'message'});
+      }
+    }
+    if(s.automod?.enabled) {
+      const content=message.content||'';
+      const links=(content.match(/https?:\/\//gi)||[]).length;
+      const invites=/discord\.gg\/|discord\.com\/invite\//i.test(content);
+      if((s.automod.blockInvites&&invites&&!message.member.permissions.has(PermissionFlagsBits.ManageGuild))||
+         (s.automod.maxLinks&&links>s.automod.maxLinks&&!message.member.permissions.has(PermissionFlagsBits.ManageMessages))) {
+        await message.delete().catch(()=>{});
+        await message.channel.send({content:`${message.author}, that message was removed by server filters.`,allowedMentions:{users:[message.author.id]}}).then(m=>setTimeout(()=>m.delete().catch(()=>{}),5000));
+      }
+    }
+  } catch(e){logError('automod',e);}
+});
+client.on('error',e=>logError('client',e));
+process.on('unhandledRejection',e=>logError('unhandled rejection',e));
+client.login(env.DISCORD_BOT_TOKEN);

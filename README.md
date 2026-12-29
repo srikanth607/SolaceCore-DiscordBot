@@ -1,0 +1,35 @@
+# SolaceCore Discord Bot
+
+Dedicated Discord.js Gateway bot for events, XP rewards, staff workflows, security alerts, waitlist notifications, Minecraft chat relay and role delivery.
+
+## Environment
+
+- `DISCORD_BOT_TOKEN`
+- `DISCORD_GUILD_ID`
+- `SUPABASE_URL`
+- `SUPABASE_SECRET_KEY` (legacy `SUPABASE_SERVICE_ROLE_KEY` is also accepted)
+- Optional `DISCORD_EVENT_CHANNEL_ID`
+
+Enable Server Members and Message Content intents in the Discord Developer Portal. Keep the bot token private; never commit it.
+
+## Commands and workflows
+
+- `/bracket-create`, `/bracket-result` — automatic single-elimination brackets and match advancement
+- `/bracket-manual-create`, `/bracket-manual-match` — create an empty bracket and manually seed matchups
+- `/event-teams`, `/team-create`, `/team-join`, `/team-leave`, `/team-list` — event team toggles, rosters and private Discord channels
+- `/team-vote-open`, `/team-vote`, `/team-vote-close` — one-vote-per-member captain elections; members may change votes until staff closes voting
+- `/rewards`, `/redeem`, `/reward-review` — XP redemption, staff decisions and role-grant retry
+- `/event-register`, `/event-unregister` — atomic capacity handling and waitlist promotion
+- `/staff-interview`, `/staff-leave`, `/staff-leave-review`, `/staff-action`
+- `/raid-protection` — join-burst alerts and optional configured new-account quarantine
+- `/minecraft-leaderboard` — kills and playtime rankings
+
+The bot polls approved reward role grants and waitlist promotion notices, so the Discord Gateway process must be running for notifications and role delivery.
+
+## Hosting constraint
+
+Render classifies this as a continuously running Background Worker. Render Free instances do not support Background Workers; Free web services sleep after 15 minutes without inbound traffic and are not a reliable substitute for a Gateway bot. The bot code and deployment instructions are ready, but it is not deployed or running on the current Free Render setup. No paid service has been created.
+
+## Local checks
+
+`npm install`, `npm run check`, then `npm start`.
