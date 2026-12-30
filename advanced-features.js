@@ -46,10 +46,23 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
         const rest=new REST({version:'10'}).setToken(token);
         const route=Routes.applicationGuildCommands(client.user.id,guildId);
         const current=await rest.get(route);
-        const advancedNames=new Set(commands.map(x=>x.name));
-        const merged=[...(current||[]).filter(x=>!advancedNames.has(x.name)),...commands];
-        await rest.put(route,{body:merged});
-        console.log('[SolaceCore Advanced] Advanced commands registered without replacing existing commands.');
+        const byName=new Map((current||[]).map(x=>[x.name,x]));
+        const signature=x=>JSON.stringify({
+          description:x.description,
+          default_member_permissions:x.default_member_permissions??null,
+          options:(x.options||[]).map(o=>({name:o.name,description:o.description,type:o.type,required:!!o.required,min_value:o.min_value??null,max_value:o.max_value??null,min_length:o.min_length??null,max_length:o.max_length??null,choices:o.choices||[]}))
+        });
+        let updated=0;
+        const missing=[];
+        for(const desired of commands) {
+          const existing=byName.get(desired.name);
+          if(!existing) { missing.push(desired.name); continue; }
+          if(signature(existing)!==signature(desired)) {
+            await rest.patch(Routes.applicationGuildCommand(client.user.id,guildId,existing.id),{body:desired});
+            updated++;
+          }
+        }
+        console.log('[SolaceCore Advanced] Commands reconciled without bulk overwrite; '+updated+' updated, '+missing.length+' new command(s) awaiting Discord command-create quota reset.');
         // Keep one persistent public partner application panel in the configured channel.
         try {
           const partnerPanelChannelId='1587778115990458440';
