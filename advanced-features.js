@@ -215,18 +215,21 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
         const {error:updateError}=await supabase.from('discord_tickets').update({claimed_by:target.id}).eq('id',t.id);
         if(updateError)throw updateError;
         await i.channel.permissionOverwrites.edit(target.id,{ViewChannel:true,SendMessages:true,ReadMessageHistory:true});
+        const topic='SolaceCore Ticket | Status: OPEN | Priority: '+({LOW:'🟢 Low',NORMAL:'🔵 Normal',HIGH:'🟠 High',URGENT:'🔴 Urgent'}[t.priority]||'🔵 Normal')+' | Claimed: Yes';
+        await i.channel.setTopic(topic).catch(()=>{});
         await i.channel.send({content:'<@'+target.id+'>',embeds:[card('↪️ Ticket handed over', 'This ticket is now assigned to '+target+'.')],allowedMentions:{users:[target.id]}});
         return i.reply({content:'Ticket handed over to '+target.tag+'.',ephemeral:true});
       }
       if(i.commandName==='ticket-reopen'){
         if(!await staff(i,supabase,guildId))return i.reply({content:'Staff permission is required.',ephemeral:true});
         const channel=i.options.getChannel('channel');
-        const {data:t,error}=await supabase.from('discord_tickets').select('id,opener_user_id,category').eq('guild_id',guildId).eq('channel_id',channel.id).eq('status','CLOSED').maybeSingle();
+        const {data:t,error}=await supabase.from('discord_tickets').select('id,opener_user_id,category,priority').eq('guild_id',guildId).eq('channel_id',channel.id).eq('status','CLOSED').maybeSingle();
         if(error)throw error;if(!t)return i.reply({content:'No closed SolaceCore ticket was found for that channel.',ephemeral:true});
         const {error:updateError}=await supabase.from('discord_tickets').update({status:'OPEN',closed_by:null,closed_at:null,close_reason:null}).eq('id',t.id);
         if(updateError)throw updateError;
         await channel.permissionOverwrites.edit(t.opener_user_id,{ViewChannel:true,SendMessages:true,ReadMessageHistory:true});
         if(channel.name.startsWith('closed-'))await channel.setName(channel.name.slice(7)).catch(()=>{});
+        await channel.setTopic('SolaceCore Ticket | Status: OPEN | Priority: '+({LOW:'🟢 Low',NORMAL:'🔵 Normal',HIGH:'🟠 High',URGENT:'🔴 Urgent'}[t.priority]||'🔵 Normal')+' | Claimed: No').catch(()=>{});
         await channel.send({content:'<@'+t.opener_user_id+'>',embeds:[card('🔓 Ticket reopened','This support ticket has been reopened by '+i.user+'.')],allowedMentions:{users:[t.opener_user_id]}});
         return i.reply({content:'Ticket reopened: '+channel,ephemeral:true});
       }
