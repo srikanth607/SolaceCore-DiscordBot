@@ -1544,7 +1544,7 @@ async function ensureStaffPanelCategory() {
   const hub=await guild.channels.fetch(settings.staffControlChannelId);
   const recent=await hub.messages.fetch({limit:50});
   const marker='solacecore-staff-control-panel-v1';
-  const existing=[...recent.values()].find(m=>m.author.id===client.user.id&&m.embeds.some(e=>e.footer?.text?.includes(marker)));
+  const existing=[...recent.values()].find(m=>m.author.id===client.user.id&&m.embeds.some(e=>e.footer?.text?.includes(marker)||e.description?.includes(app.id)));
   const panel=embed('SolaceCore • Staff Control Centre',
     '**Private staff workspace**\n\n'+
     '• **Staff applications:** review new staff applications in <#'+settings.staffApplicationsChannelId+'>.\n'+
