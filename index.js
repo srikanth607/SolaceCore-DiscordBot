@@ -52,8 +52,6 @@ const commands = [
   new SlashCommandBuilder().setName('ban').setDescription('Request a staff-reviewed member ban').addUserOption(o=>o.setName('member').setDescription('Member').setRequired(true)).addStringOption(o=>o.setName('reason').setDescription('Reason').setRequired(true)).addIntegerOption(o=>o.setName('delete_message_days').setDescription('Delete recent message history (0–7 days)').setMinValue(0).setMaxValue(7).setRequired(false)).addStringOption(o=>o.setName('evidence').setDescription('Evidence links or context (optional)').setMaxLength(500).setRequired(false)).setDefaultMemberPermissions(PermissionFlagsBits.BanMembers),
   new SlashCommandBuilder().setName('automod').setDescription('Configure basic invite and link filters').addBooleanOption(o=>o.setName('enabled').setDescription('Enable or disable automatic filters').setRequired(false)).addBooleanOption(o=>o.setName('block_invites').setDescription('Remove unapproved Discord invites').setRequired(false)).addIntegerOption(o=>o.setName('max_links').setDescription('Maximum links allowed in one message (0 disables link limit)').setMinValue(0).setMaxValue(10).setRequired(false)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder().setName('config').setDescription('Show configured SolaceCore Discord channels').setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
-  new SlashCommandBuilder().setName('mod-history').setDescription('View recent moderation cases for a member').addUserOption(o=>o.setName('member').setDescription('Member to inspect').setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
-  new SlashCommandBuilder().setName('mod-pending').setDescription('View pending moderation cases').setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder().setName('leaderboard').setDescription('Show the Solace community XP leaderboard'),
   new SlashCommandBuilder().setName('staff-application-panel').setDescription('Post the public staff application panel').addChannelOption(o=>o.setName('channel').setDescription('Public channel for applications').addChannelTypes(ChannelType.GuildText).setRequired(true)).addChannelOption(o=>o.setName('review_channel').setDescription('Private staff channel for new applications').addChannelTypes(ChannelType.GuildText).setRequired(false)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder().setName('apply').setDescription('Submit a staff application').addStringOption(o=>o.setName('position').setDescription('Role you are applying for').setRequired(true)).addStringOption(o=>o.setName('minecraft_username').setDescription('Your Minecraft username').setRequired(true)).addStringOption(o=>o.setName('answers').setDescription('Why you want to join staff and relevant experience').setRequired(true)),
@@ -185,7 +183,8 @@ async function requestModerationCase(interaction, action, target, reason, durati
       new ButtonBuilder().setCustomId('sc_mod_evidence_'+caseId).setLabel('Add information').setEmoji('📎').setStyle(ButtonStyle.Secondary)
     );
     const reviewerPings=MODERATION_REVIEWER_ROLE_IDS.map(id=>'<@&'+id+'>').join(' ');
-    await ticket.send({content:reviewerPings+' <@'+target.id+'> <@'+interaction.user.id+'>',embeds:[embed('SolaceCore • Moderation Case',details,0xe0a13a)],components:[controls],allowedMentions:{roles:MODERATION_REVIEWER_ROLE_IDS,users:[target.id,interaction.user.id]}});
+    const historyRow=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sc_mod_history_'+caseId).setLabel('View member history').setEmoji('📚').setStyle(ButtonStyle.Secondary));
+    await ticket.send({content:reviewerPings+' <@'+target.id+'> <@'+interaction.user.id+'>',embeds:[embed('SolaceCore • Moderation Case',details,0xe0a13a)],components:[controls,historyRow],allowedMentions:{roles:MODERATION_REVIEWER_ROLE_IDS,users:[target.id,interaction.user.id]}});
     const reviewMessage=await review.send({embeds:[embed('🛡️ Moderation approval required',details+'\n\n**Private case ticket:** <#'+ticket.id+'>',0xe0a13a)],components:[controls],allowedMentions:{users:[target.id,interaction.user.id]}});
     const {error:messageUpdateError}=await supabase.from('discord_moderation_cases').update({review_message_id:reviewMessage.id,updated_at:new Date().toISOString()}).eq('id',caseId);
     if(messageUpdateError) throw messageUpdateError;
@@ -851,6 +850,18 @@ function staffApplicationReviewEmbeds(app,answers,applicationType='Discord Staff
 }
 
 async function handleInteraction(i) {
+  if(i.isButton()&&i.customId.startsWith('sc_mod_history_')) {
+    const caseId=i.customId.slice('sc_mod_history_'.length);
+    const settings=await getSettings(i.guildId);
+    if(!await isModerationReviewer(i,settings)) return i.reply({content:'Only authorised reviewers can view moderation history.',ephemeral:true});
+    const {data:current,error:currentError}=await supabase.from('discord_moderation_cases').select('target_user_id').eq('id',caseId).eq('guild_id',i.guildId).maybeSingle();
+    if(currentError) throw currentError;
+    if(!current) return i.reply({content:'Moderation case not found.',ephemeral:true});
+    const {data:rows,error}=await supabase.from('discord_moderation_cases').select('id,action,reason,status,requested_by,reviewed_by,created_at,duration_seconds,decision_note').eq('guild_id',i.guildId).eq('target_user_id',current.target_user_id).order('created_at',{ascending:false}).limit(10);
+    if(error) throw error;
+    const body=(rows||[]).map((x,n)=>'**'+(n+1)+'. '+x.action+' — '+x.status+'**\nCase: `'+x.id+'`\nReason: '+clean(x.reason,160)+'\nRequested by <@'+x.requested_by+'>'+(x.reviewed_by?' • Reviewed by <@'+x.reviewed_by+'>':'')+' • <t:'+Math.floor(new Date(x.created_at).getTime()/1000)+':R>').join('\n\n')||'No previous moderation cases found.';
+    return i.reply({embeds:[embed('Moderation history • <@'+current.target_user_id+'>',body,0x263b57)],ephemeral:true});
+  }
   if(i.isButton()&&i.customId.startsWith('sc_mod_claim_')) {
     const caseId=i.customId.slice('sc_mod_claim_'.length);
     const settings=await getSettings(i.guildId);
