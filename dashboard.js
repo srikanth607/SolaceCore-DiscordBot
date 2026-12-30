@@ -40,6 +40,32 @@ app.use('/api',rateLimit({windowMs:60000,limit:90,standardHeaders:true,legacyHea
 app.use(express.static('public',{index:false,fallthrough:true}));
 const discord=async(path,options={})=>{if(!botToken)throw new Error('DISCORD_BOT_TOKEN is not configured');const r=await fetch('https://discord.com/api/v10'+path,{...options,headers:{Authorization:'Bot '+botToken,'Content-Type':'application/json',...(options.headers||{})}});const body=await r.json().catch(()=>({}));if(!r.ok)throw new Error(body.message||'Discord API request failed');return body;};
 const safe=(v,n=500)=>String(v??'').replace(/[\u0000-\u001f]/g,' ').trim().slice(0,n);
+
+let eventDeletionPollRunning=false;
+async function processEventDeletionQueue(){
+ if(!supabase||!botToken||eventDeletionPollRunning)return;
+ eventDeletionPollRunning=true;
+ try{
+  const {data:jobs,error}=await supabase.from('event_deletion_queue').select('id,discord_channel_ids,discord_message_refs').is('processed_at',null).order('created_at',{ascending:true}).limit(10);
+  if(error)throw error;
+  for(const job of jobs||[]){
+   let complete=true;
+   for(const ref of Array.isArray(job.discord_message_refs)?job.discord_message_refs:[]){
+    try{await discord('/channels/'+encodeURIComponent(String(ref.channel_id))+'/messages/'+encodeURIComponent(String(ref.message_id)),{method:'DELETE'});}
+    catch(error){if(!/unknown message|unknown channel/i.test(error.message)){complete=false;console.error('[Discord deletion] message cleanup failed:',error.message);}}
+   }
+   for(const channelId of Array.isArray(job.discord_channel_ids)?job.discord_channel_ids:[]){
+    try{await discord('/channels/'+encodeURIComponent(String(channelId)),{method:'DELETE'});}
+    catch(error){if(!/unknown channel/i.test(error.message)){complete=false;console.error('[Discord deletion] channel cleanup failed:',error.message);}}
+   }
+   if(complete){
+    const {error:doneError}=await supabase.from('event_deletion_queue').update({processed_at:new Date().toISOString()}).eq('id',job.id);
+    if(doneError)throw doneError;
+   }
+  }
+ }finally{eventDeletionPollRunning=false;}
+}
+
 async function staffCheck(accessToken){
  const [user,roles]=await Promise.all([
   fetch('https://discord.com/api/users/@me',{headers:{Authorization:'Bearer '+accessToken}}).then(r=>r.json()),
@@ -77,3 +103,5 @@ app.post('/api/moderation',requireStaff,async(req,res)=>{try{const user=safe(req
 app.use((err,req,res,next)=>{console.error('[Discord dashboard]',err);res.status(500).json({error:'Unexpected dashboard error.'});});
 function cryptoRandom(){return randomBytes(24).toString('hex');}
 const port=Number(env.PORT||10000);app.listen(port,'0.0.0.0',()=>console.log('[SolaceCore Discord Control] listening on '+port));
+processEventDeletionQueue().catch(error=>console.error('[Discord deletion] queue poll failed:',error.message));
+setInterval(()=>processEventDeletionQueue().catch(error=>console.error('[Discord deletion] queue poll failed:',error.message)),15000);
