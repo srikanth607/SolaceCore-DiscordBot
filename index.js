@@ -813,14 +813,33 @@ Your completed application goes to the private staff review channel. Shortlisted
     const isReviewer=i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)||i.memberPermissions?.has(PermissionFlagsBits.Administrator)||STAFF_APPLICATION_REVIEWER_ROLE_IDS.some(id=>i.member?.roles?.cache?.has(id));
     if(!isReviewer) return i.reply({content:'Only designated application reviewers can close this interview.',ephemeral:true});
     await i.deferUpdate();
-    const {data:app,error}=await supabase.from('discord_staff_applications').select('discord_user_id').eq('id',applicationId).eq('guild_id',i.guildId).maybeSingle();
+    const {data:app,error}=await supabase.from('discord_staff_applications').select('id,discord_user_id,discord_tag,application_type,position,status').eq('id',applicationId).eq('guild_id',i.guildId).maybeSingle();
     if(error) throw error;
     if(app?.discord_user_id) await i.channel.permissionOverwrites.edit(app.discord_user_id,{ViewChannel:true,SendMessages:false,ReadMessageHistory:true}).catch(()=>{});
-    await i.channel.setName(('closed-'+i.channel.name).slice(0,100)).catch(()=>{});
+    const closedName=i.channel.name.startsWith('closed-')?i.channel.name:('closed-'+i.channel.name).slice(0,100);
+    await i.channel.setName(closedName).catch(()=>{});
     await i.channel.setTopic('SolaceCore Interview Ticket | CLOSED | Application '+applicationId).catch(()=>{});
-    const closedEmbed=embed('SolaceCore • Interview closed','This interview ticket has been closed by <@'+i.user.id+'>. The channel remains available to authorised reviewers for reference.',0x747f8d);
+    const closedEmbed=embed('SolaceCore • Interview closed','This interview ticket has been closed by <@'+i.user.id+'>. The applicant can still view the conversation, but cannot send messages. Authorised reviewers can retain access for reference.',0x747f8d);
     await i.message.edit({embeds:[closedEmbed],components:[]});
-    return i.followUp({content:'Interview ticket closed. The channel has been retained for staff records.',ephemeral:true});
+    const settings=await getSettings(i.guildId);
+    const reviewId=settings.staffApplicationsChannelId||settings.channels?.staffApplications||'1587775021353541645';
+    const review=await client.channels.fetch(reviewId).catch(()=>null);
+    if(review?.isTextBased()) {
+      const recent=await review.messages.fetch({limit:100}).catch(()=>null);
+      const reviewMessage=recent?.find(m=>m.author.id===client.user.id&&m.embeds.some(e=>(e.description||'').includes(applicationId)));
+      if(reviewMessage) {
+        const card=embed('Staff application • INTERVIEW • TICKET CLOSED',
+          '**Applicant:** <@'+app.discord_user_id+'>\\n**Category:** '+clean(app.application_type||'Discord Staff',80)+'\\n**Role:** '+clean(app.position,80)+'\\n**Application ID:** '+applicationId+'\\n**Review status:** **INTERVIEW — TICKET CLOSED**\\n**Interview room:** 🔒 <#'+i.channel.id+'> (closed)',
+          0x747f8d);
+        const controls=new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setCustomId('sc_staff_review_'+applicationId+'_REVIEWING').setLabel('Return to review').setStyle(ButtonStyle.Primary),
+          new ButtonBuilder().setCustomId('sc_staff_review_'+applicationId+'_APPROVED').setLabel('Accept').setStyle(ButtonStyle.Success),
+          new ButtonBuilder().setCustomId('sc_staff_review_'+applicationId+'_DECLINED').setLabel('Deny').setStyle(ButtonStyle.Danger)
+        );
+        await reviewMessage.edit({embeds:[card],components:[controls],allowedMentions:{parse:[]}});
+      }
+    }
+    return i.followUp({content:'Interview ticket closed. The review card now clearly shows that the interview ticket is closed; the application remains pending a final decision.',ephemeral:true});
   }
   if(i.isButton()&&i.customId.startsWith('sc_staff_review_')) {
     const parts=i.customId.split('_'),applicationId=parts[3],nextStatus=parts[4];
