@@ -30,3 +30,10 @@ create table if not exists public.discord_member_case_notes (
 create index if not exists discord_giveaways_due_idx on public.discord_giveaways(status,ends_at);
 create index if not exists discord_suggestions_review_idx on public.discord_suggestions(guild_id,status,created_at desc);
 create index if not exists discord_case_notes_member_idx on public.discord_member_case_notes(guild_id,discord_user_id,created_at desc);
+
+alter table public.discord_giveaways enable row level security;
+alter table public.discord_giveaway_entries enable row level security;
+alter table public.discord_polls enable row level security;
+alter table public.discord_poll_votes enable row level security;
+alter table public.discord_suggestions enable row level security;
+alter table public.discord_member_case_notes enable row level security;
