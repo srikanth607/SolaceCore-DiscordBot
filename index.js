@@ -1538,7 +1538,7 @@ async function ensurePartnerApplicationPanel() {
 
 async function ensureStaffApplicationPanel() {
   const channelId='1587777697864491008';
-  const marker='solacecore-staff-application-panel-v2';
+  const marker='solacecore-staff-application-panel-v3';
   const channel=await client.channels.fetch(channelId).catch(()=>null);
   if(!channel||!channel.isTextBased()||!channel.guild||channel.guild.id!==guildId) {
     throw new Error('Staff application panel destination '+channelId+' is missing, not a text channel, or belongs to another server.');
@@ -1547,8 +1547,30 @@ async function ensureStaffApplicationPanel() {
   if(!permissions?.has(PermissionFlagsBits.ViewChannel)||!permissions?.has(PermissionFlagsBits.SendMessages)||!permissions?.has(PermissionFlagsBits.EmbedLinks)) {
     throw new Error('Bot needs View Channel, Send Messages, and Embed Links in staff application panel channel '+channelId+'.');
   }
-  const panel=embed('SolaceCore • Staff Applications',
-    '**Make a difference in the SolaceCore community.**\n\nWe are looking for helpful, fair and dependable people who want to make the community welcoming and well-managed.\n\n**Who can apply?**\n• Friendly, respectful community members\n• People who communicate calmly and follow server rules\n• Applicants willing to learn, accept feedback and work as a team\n• Previous staff experience is welcome, but not required\n\n**What the application asks**\n1. Minecraft username and preferred staff role\n2. Availability and timezone\n3. Why you want to join, your strengths and relevant experience\n4. How you would handle a difficult moderation situation fairly\n\n**How selection works**\n**Submit → Staff review → Possible interview → Final decision**\n\nApplications are private. Please answer honestly and in detail. Never include passwords or private contact details. Applying does not guarantee a position.',0x263b57
+  const panel=embed('<:staff:1587772235517792378> SolaceCore • Staff Applications',
+    `🧊 **Want to be part of the team?**
+
+We're looking for people who are helpful, fair and dependable — people who want to make SolaceCore a better place for everyone.
+
+⭐ **Who can apply?**
+• Members who are respectful and active in the community
+• People who can stay calm and communicate clearly
+• Anyone willing to learn, work with the team and take feedback
+• New applicants are welcome — previous staff experience isn't required
+
+📋 **What's in the application?**
+You'll get a private application ticket with **25 questions**, asked one at a time. Your answer is saved before the next question appears.
+
+🛡️ **What we'll ask about**
+• Your experience, availability and reasons for applying
+• Teamwork, responsibility and communication
+• Realistic community and moderation situations
+• How you handle feedback, fairness and private information
+
+🔎 **What happens after you apply?**
+**Submit → Management review → Possible interview → Final decision**
+
+Your application is private and only the designated application reviewers can access it. Be honest and give answers in your own words. Never share passwords, login codes or private contact details. Applying does not guarantee a position.`,0x263b57
   ).setFooter({text:'SolaceCore • Staff Applications • '+marker});
   const rows=[new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId('sc_staff_apply_open').setLabel('Start Application').setStyle(ButtonStyle.Primary).setEmoji('🛡️'),
