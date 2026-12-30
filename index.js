@@ -1306,6 +1306,32 @@ async function ensureStaffPanelCategory() {
   console.log('[SolaceCore Discord] Staff-only panel category synced; permissions restricted to configured staff role.');
 }
 
+async function ensurePartnerApplicationPanel() {
+  const channelId='1587778115990458440';
+  const marker='solacecore-partner-panel-v1';
+  const channel=await client.channels.fetch(channelId).catch(()=>null);
+  if(!channel||!channel.isTextBased()||!channel.guild||channel.guild.id!==guildId) {
+    throw new Error('Partner panel destination 1587778115990458440 is missing, not a text channel, or belongs to another server.');
+  }
+  const permissions=channel.permissionsFor(client.user);
+  if(!permissions?.has(PermissionFlagsBits.ViewChannel)||!permissions?.has(PermissionFlagsBits.SendMessages)||!permissions?.has(PermissionFlagsBits.EmbedLinks)) {
+    throw new Error('Bot needs View Channel, Send Messages, and Embed Links in partner panel channel 1587778115990458440.');
+  }
+  const panel=embed('SolaceCore Partner Programme',
+    '**Grow together. Build stronger communities.**\n\nWant your Discord community to become an official SolaceCore partner? Apply using the button below.\n\n**Application details**\n• Server name and permanent invite\n• What your community is about\n• Activities, events and features\n• Why you would like to partner with SolaceCore\n\n**What happens next?**\n1. Submit the private application form.\n2. Our staff team reviews your application.\n3. If approved, your community can be featured in SolaceCore partner announcements.\n\nPlease keep your invite active and follow Discord community guidelines. Applications are reviewed by the team; approval is not guaranteed.');
+  panel.setFooter({text:'SolaceCore • '+marker});
+  const row=new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('sc_partner_apply_info').setLabel('Apply to Partner').setEmoji('🤝').setStyle(ButtonStyle.Primary)
+  );
+  const recent=await channel.messages.fetch({limit:100});
+  const matches=[...recent.values()].filter(m=>m.author.id===client.user.id&&m.embeds.some(e=>e.footer?.text?.includes(marker)));
+  const existing=matches.shift();
+  if(existing) await existing.edit({embeds:[panel],components:[row],allowedMentions:{parse:[]}});
+  else await channel.send({embeds:[panel],components:[row],allowedMentions:{parse:[]}});
+  for(const duplicate of matches) await duplicate.delete().catch(()=>{});
+  console.log('[SolaceCore Discord] Partner application panel auto-posted/updated in #'+channel.name+' ('+channelId+'); one persistent panel is active.');
+}
+
 async function syncBotHeartbeat() {
   const {error}=await supabase.from('discord_bot_heartbeat').upsert({
     guild_id:guildId,bot_user:client.user?.tag||'',bot_version:'2.0.0',
@@ -1338,6 +1364,7 @@ client.once('clientReady',async()=>{
   catch(e){logError('register commands',e);}
   await ensureTicketPanel().catch(e=>logError('ticket panel setup',e));
   await ensureStaffPanelCategory().catch(e=>logError('staff panel category setup',e));
+  await ensurePartnerApplicationPanel().catch(e=>logError('partner application panel auto-sync',e));
   await syncLeaderboardPost().catch(e=>logError('leaderboard sync',e));
   await syncMinecraftRanksPost().catch(e=>logError('Minecraft ranks post',e));
   setInterval(()=>syncLeaderboardPost().catch(e=>logError('leaderboard sync',e)),300000);
