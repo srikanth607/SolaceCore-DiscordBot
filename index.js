@@ -28,6 +28,7 @@ const logError = (where, error) => console.error('[SolaceCore Discord]', where, 
 const commands = [
   new SlashCommandBuilder().setName('setup').setDescription('Create missing SolaceCore Discord channels and roles').setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
   new SlashCommandBuilder().setName('server').setDescription('Show Minecraft server status and online count'),
+  new SlashCommandBuilder().setName('links').setDescription('Show official SolaceCore websites and community links'),
   new SlashCommandBuilder().setName('events').setDescription('Show upcoming SolaceCore events'),
   new SlashCommandBuilder().setName('profile').setDescription('View a linked Minecraft player profile').addStringOption(o=>o.setName('player').setDescription('Minecraft username').setRequired(false)),
   new SlashCommandBuilder().setName('balance').setDescription('View a linked player wallet').addStringOption(o=>o.setName('player').setDescription('Minecraft username').setRequired(false)),
@@ -240,6 +241,16 @@ async function handleInteraction(i) {
   if(!i.isChatInputCommand()) return;
   const cmd=i.commandName;
   try {
+    if(cmd==='links') {
+      const links=[
+        '[SolaceCore Website]('+websiteUrl+')',
+        '[Discord Community](https://discord.gg/APeK9GY7xu)',
+        '[Discord Control Dashboard](https://solacecore-discord-control.onrender.com)',
+        '[Minecraft Server Portal]('+websiteUrl+'/portal)',
+        '[Member Hub]('+websiteUrl+'/member)'
+      ];
+      return i.reply({embeds:[embed('SolaceCore • Official Links',links.join('\\n')+'\\n\\nOne Community. One Experience.')],ephemeral:true});
+    }
     if(cmd==='leaderboard') {
       const {data,error}=await supabase.from('discord_member_progress').select('discord_user_id,xp,level,reputation').eq('guild_id',i.guildId).order('xp',{ascending:false}).limit(10);
       if(error) throw error;
