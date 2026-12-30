@@ -53,6 +53,7 @@ const commands = [
   new SlashCommandBuilder().setName('automod').setDescription('Configure basic invite and link filters').addBooleanOption(o=>o.setName('enabled').setDescription('Enable or disable automatic filters').setRequired(false)).addBooleanOption(o=>o.setName('block_invites').setDescription('Remove unapproved Discord invites').setRequired(false)).addIntegerOption(o=>o.setName('max_links').setDescription('Maximum links allowed in one message (0 disables link limit)').setMinValue(0).setMaxValue(10).setRequired(false)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder().setName('config').setDescription('Show configured SolaceCore Discord channels').setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder().setName('leaderboard').setDescription('Show the Solace community XP leaderboard'),
+  new SlashCommandBuilder().setName('staff-application-panel').setDescription('Post the public staff application panel').addChannelOption(o=>o.setName('channel').setDescription('Channel for applications').addChannelTypes(ChannelType.GuildText).setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder().setName('apply').setDescription('Submit a staff application').addStringOption(o=>o.setName('position').setDescription('Role you are applying for').setRequired(true)).addStringOption(o=>o.setName('minecraft_username').setDescription('Your Minecraft username').setRequired(true)).addStringOption(o=>o.setName('answers').setDescription('Why you want to join staff and relevant experience').setRequired(true)),
   new SlashCommandBuilder().setName('reputation').setDescription('Give or remove community reputation').addUserOption(o=>o.setName('member').setDescription('Community member').setRequired(true)).addIntegerOption(o=>o.setName('points').setDescription('Points to add or remove').setMinValue(-10).setMaxValue(10).setRequired(true)).addStringOption(o=>o.setName('reason').setDescription('Reason for this change').setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder().setName('event-register').setDescription('Register for a Solace event').addStringOption(o=>o.setName('event_id').setDescription('Event ID shown by staff').setRequired(true)).addStringOption(o=>o.setName('minecraft_username').setDescription('Your Minecraft username').setRequired(true)),
@@ -422,6 +423,38 @@ async function canManageTicket(i) {
 }
 
 async function handleInteraction(i) {
+  if(i.isButton()&&i.customId==='sc_staff_apply_open') {
+    const modal=new ModalBuilder().setCustomId('sc_staff_apply_modal').setTitle('SolaceCore Staff Application');
+    const fields=[
+      ['staff_mc','Minecraft username','Your in-game username',TextInputStyle.Short,16],
+      ['staff_role','Role applying for','e.g. Helper, Moderator, Support',TextInputStyle.Short,80],
+      ['staff_availability','Availability','Days, usual hours and timezone',TextInputStyle.Short,200],
+      ['staff_experience','Experience','Any moderation, support or community experience? If none, say so.',TextInputStyle.Paragraph,900],
+      ['staff_scenario','Scenario response','A member is upset and breaking chat rules. How would you handle it fairly?',TextInputStyle.Paragraph,900]
+    ];
+    modal.addComponents(...fields.map(([id,label,placeholder,style,max])=>new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId(id).setLabel(label).setPlaceholder(placeholder).setStyle(style).setMaxLength(max).setRequired(true))));
+    return i.showModal(modal);
+  }
+  if(i.isModalSubmit()&&i.customId==='sc_staff_apply_modal') {
+    const values={
+      minecraft_username:clean(i.fields.getTextInputValue('staff_mc'),16),
+      position:clean(i.fields.getTextInputValue('staff_role'),80),
+      availability:clean(i.fields.getTextInputValue('staff_availability'),200),
+      experience:clean(i.fields.getTextInputValue('staff_experience'),900),
+      scenario:clean(i.fields.getTextInputValue('staff_scenario'),900)
+    };
+    const {data:existing,error:lookupError}=await supabase.from('discord_staff_applications').select('id').eq('guild_id',i.guildId).eq('discord_user_id',i.user.id).in('status',['SUBMITTED','REVIEWING','INTERVIEW','ON_HOLD']).limit(1);
+    if(lookupError)throw lookupError;
+    if(existing?.length)return i.reply({content:'You already have an active staff application. Please wait for the team to review it.',ephemeral:true});
+    const {data:app,error}=await supabase.from('discord_staff_applications').insert({guild_id:i.guildId,discord_user_id:i.user.id,discord_tag:i.user.tag,minecraft_username:values.minecraft_username,position:values.position,answers:values}).select('id').single();
+    if(error)throw error;
+    const settings=await getSettings(i.guildId);
+    const reviewId=settings.staffApplicationsChannelId||settings.channels?.staffApplications;
+    const review=reviewId?await client.channels.fetch(reviewId).catch(()=>null):null;
+    if(review?.isTextBased())await review.send({embeds:[embed('New staff application','**Applicant:** <@'+i.user.id+'>\n**Role:** '+values.position+'\n**Minecraft:** '+values.minecraft_username+'\n**Availability:** '+values.availability+'\n**Experience:** '+values.experience+'\n**Scenario:** '+values.scenario+'\n**Application ID:** '+app.id)],allowedMentions:{users:[i.user.id]}});
+    return i.reply({content:'Your staff application has been submitted privately. The team will review it in the Staff Control Centre.',ephemeral:true});
+  }
+
   if(i.isButton()&&i.customId.startsWith('solace_ticket_page_')) {
     const parts=i.customId.split('_');
     const kind=parts[3],page=Number(parts[4]);
@@ -649,6 +682,14 @@ async function handleInteraction(i) {
       if(error) throw error;
       const body=(data||[]).map((x,n)=>`**${n+1}.** <@${x.discord_user_id}> — Level **${x.level}**, **${x.xp} XP**, ⭐ ${x.reputation}`).join('\n')||'No XP records yet. Chat participation earns XP over time.';
       return i.reply({embeds:[embed('🏆 Solace Community Leaderboard',body)]});
+    }
+    if(cmd==='staff-application-panel') {
+      if(!i.memberPermissions?.has(PermissionFlagsBits.ManageGuild))return i.reply({content:'Manage Server permission is required.',ephemeral:true});
+      const channel=i.options.getChannel('channel');
+      const panel=embed('SolaceCore Staff Applications','**Help build the SolaceCore community.**\\n\\nWe are looking for reliable, respectful and active team members. Apply using the button below.\\n\\n**Application questions**\\n• Minecraft username and preferred staff role\\n• Your availability and timezone\\n• Previous experience (if any)\\n• How you would handle a difficult moderation situation\\n\\n**What happens next?**\\n1. Your application is sent privately.\\n2. Staff review your answers.\\n3. Shortlisted applicants may be invited to an interview.\\n\\nPlease answer honestly. Experience is helpful, but maturity, fairness and communication matter most.');
+      const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sc_staff_apply_open').setLabel('Apply for Staff').setStyle(ButtonStyle.Primary).setEmoji('🛡️'));
+      const msg=await channel.send({embeds:[panel],components:[row],allowedMentions:{parse:[]}});
+      return i.reply({content:'Staff application panel posted in '+channel+'.',ephemeral:true});
     }
     if(cmd==='apply') {
       const position=clean(i.options.getString('position'),80), mc=clean(i.options.getString('minecraft_username'),16), answers=clean(i.options.getString('answers'),1800);
