@@ -417,7 +417,7 @@ async function handleInteraction(i) {
     return i.showModal(modal);
   }
   if(i.isModalSubmit()&&i.customId==='solace_ticket_add_modal') {
-    if(!i.memberPermissions?.has(PermissionFlagsBits.ManageChannels)) return i.reply({content:'Only support staff can add another member.',ephemeral:true});
+    if(!await canManageTicket(i)) return i.reply({content:'Only support staff can add another member.',ephemeral:true});
     const raw=i.fields.getTextInputValue('member_id'),id=(raw.match(/\d{17,20}/)||[])[0];
     const member=id?await i.guild.members.fetch(id).catch(()=>null):null;
     if(!member||member.user.bot) return i.reply({content:'I could not find that server member.',ephemeral:true});
@@ -426,7 +426,7 @@ async function handleInteraction(i) {
     return i.reply({content:'Member added to this ticket.',ephemeral:true});
   }
   if(i.isStringSelectMenu()&&i.customId==='solace_ticket_priority') {
-    if(!i.memberPermissions?.has(PermissionFlagsBits.ManageChannels)) return i.reply({content:'Only support staff can change priority.',ephemeral:true});
+    if(!await canManageTicket(i)) return i.reply({content:'Only support staff can change priority.',ephemeral:true});
     const labels={LOW:'🟢 Low',NORMAL:'🔵 Normal',HIGH:'🟠 High',URGENT:'🔴 Urgent'};
     const {error:updateError}=await supabase.from('discord_tickets').update({priority:i.values[0]}).eq('channel_id',i.channelId).eq('status','OPEN');
     if(updateError) throw updateError;
