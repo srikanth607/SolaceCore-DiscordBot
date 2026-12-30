@@ -181,5 +181,5 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
     return false;
   }
   client.on('interactionCreate',i=>{handle(i).catch(e=>{logError('advanced interaction',e);if(i.isRepliable()&&!i.replied&&!i.deferred)i.reply({content:'That feature could not be completed. Please try again later.',ephemeral:true}).catch(()=>{});});});
-  return {finishGiveaways};
+  return {finishPolls};
 }
