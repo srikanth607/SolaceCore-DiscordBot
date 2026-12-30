@@ -1430,7 +1430,7 @@ client.once('clientReady',async()=>{
   await syncApprovedRewardRoles().catch(e=>logError('reward role sync',e));
   setInterval(()=>syncApprovedRewardRoles().catch(e=>logError('reward role sync',e)),30000);
 });
-client.on('interactionCreate',i=>handleInteraction(i));
+client.on('interactionCreate',i=>handleInteraction(i).catch(error=>{logError('interaction '+(i.customId||i.commandName||'unknown'),error);const payload={content:'That action could not be completed. Please try again or contact staff.'};if(i.deferred||i.replied)i.followUp({...payload,ephemeral:true}).catch(()=>{});else i.reply({...payload,ephemeral:true}).catch(()=>{});}));
 client.on('voiceStateUpdate',async(oldState,newState)=>{
   try {
     const member=newState.member||oldState.member;if(!member)return;
