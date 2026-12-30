@@ -53,6 +53,7 @@ const commands = [
   new SlashCommandBuilder().setName('automod').setDescription('Configure basic invite and link filters').addBooleanOption(o=>o.setName('enabled').setDescription('Enable or disable automatic filters').setRequired(false)).addBooleanOption(o=>o.setName('block_invites').setDescription('Remove unapproved Discord invites').setRequired(false)).addIntegerOption(o=>o.setName('max_links').setDescription('Maximum links allowed in one message (0 disables link limit)').setMinValue(0).setMaxValue(10).setRequired(false)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder().setName('config').setDescription('Show configured SolaceCore Discord channels').setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder().setName('mod-history').setDescription('View recent moderation cases for a member').addUserOption(o=>o.setName('member').setDescription('Member to inspect').setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+  new SlashCommandBuilder().setName('mod-pending').setDescription('View pending moderation cases').setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder().setName('leaderboard').setDescription('Show the Solace community XP leaderboard'),
   new SlashCommandBuilder().setName('staff-application-panel').setDescription('Post the public staff application panel').addChannelOption(o=>o.setName('channel').setDescription('Public channel for applications').addChannelTypes(ChannelType.GuildText).setRequired(true)).addChannelOption(o=>o.setName('review_channel').setDescription('Private staff channel for new applications').addChannelTypes(ChannelType.GuildText).setRequired(false)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder().setName('apply').setDescription('Submit a staff application').addStringOption(o=>o.setName('position').setDescription('Role you are applying for').setRequired(true)).addStringOption(o=>o.setName('minecraft_username').setDescription('Your Minecraft username').setRequired(true)).addStringOption(o=>o.setName('answers').setDescription('Why you want to join staff and relevant experience').setRequired(true)),
@@ -175,9 +176,11 @@ async function requestModerationCase(interaction, action, target, reason, durati
     const durationText=durationSeconds?'\n**Requested duration:** '+Math.round(durationSeconds/60)+' minute(s)':'';
     const details='**Case ID:** `'+caseId+'`\n**Member:** <@'+target.id+'> (`'+target.tag+'`)\n**Requested by:** '+interaction.user+'\n**Action requested:** **'+action+'**\n**Reason:** '+clean(reason,1000)+durationText+'\n**Evidence / context:** '+(evidence?clean(evidence,500):'Not supplied')+'\n\n**Status:** 🟠 PENDING — no action has been applied. A reviewer must approve or deny this request.';
     const controls=new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('sc_mod_claim_'+caseId).setLabel('Claim case').setEmoji('🙋').setStyle(ButtonStyle.Primary),
       new ButtonBuilder().setCustomId('sc_mod_approve_'+caseId).setLabel('Approve action').setEmoji('✅').setStyle(ButtonStyle.Success),
       new ButtonBuilder().setCustomId('sc_mod_deny_'+caseId).setLabel('Deny request').setEmoji('✖️').setStyle(ButtonStyle.Danger),
-      new ButtonBuilder().setCustomId('sc_mod_note_'+caseId).setLabel('Add staff note').setEmoji('📝').setStyle(ButtonStyle.Secondary)
+      new ButtonBuilder().setCustomId('sc_mod_note_'+caseId).setLabel('Staff note').setEmoji('📝').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId('sc_mod_evidence_'+caseId).setLabel('Add information').setEmoji('📎').setStyle(ButtonStyle.Secondary)
     );
     await ticket.send({content:'<@'+target.id+'> <@'+interaction.user.id+'>',embeds:[embed('SolaceCore • Moderation Case',details,0xe0a13a)],components:[controls],allowedMentions:{users:[target.id,interaction.user.id]}});
     const reviewMessage=await review.send({embeds:[embed('🛡️ Moderation approval required',details+'\n\n**Private case ticket:** <#'+ticket.id+'>',0xe0a13a)],components:[controls],allowedMentions:{users:[target.id,interaction.user.id]}});
@@ -198,6 +201,7 @@ async function decideModerationCase(interaction, caseId, approve, note='') {
   if(readError) throw readError;
   if(!caseRow||caseRow.status!=='PENDING') return interaction.reply({content:'This case is not pending. It may already have been decided.',ephemeral:true});
   if(caseRow.requested_by===interaction.user.id) return interaction.reply({content:'A moderator cannot approve or deny their own request. Another authorised reviewer must decide it.',ephemeral:true});
+  if(caseRow.claimed_by&&caseRow.claimed_by!==interaction.user.id&&!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)&&!interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) return interaction.reply({content:'This case is claimed by <@'+caseRow.claimed_by+'>. Ask them to review it or request a management handover.',ephemeral:true});
   const {data:claimed,error:claimError}=await supabase.from('discord_moderation_cases').update({status:'PROCESSING',reviewed_by:interaction.user.id,reviewed_by_tag:interaction.user.tag,updated_at:new Date().toISOString()}).eq('id',caseId).eq('guild_id',interaction.guildId).eq('status','PENDING').select('id').maybeSingle();
   if(claimError) throw claimError;
   if(!claimed) return interaction.reply({content:'Another reviewer has already started deciding this case. No duplicate action was applied.',ephemeral:true});
@@ -844,6 +848,42 @@ function staffApplicationReviewEmbeds(app,answers,applicationType='Discord Staff
 }
 
 async function handleInteraction(i) {
+  if(i.isButton()&&i.customId.startsWith('sc_mod_claim_')) {
+    const caseId=i.customId.slice('sc_mod_claim_'.length);
+    const settings=await getSettings(i.guildId);
+    if(!await isModerationReviewer(i,settings)) return i.reply({content:'Only authorised reviewers can claim moderation cases.',ephemeral:true});
+    const {data:caseRow,error}=await supabase.from('discord_moderation_cases').select('id,status,claimed_by').eq('id',caseId).eq('guild_id',i.guildId).maybeSingle();
+    if(error) throw error;
+    if(!caseRow||caseRow.status!=='PENDING') return i.reply({content:'This moderation case is no longer pending.',ephemeral:true});
+    if(caseRow.claimed_by&&caseRow.claimed_by!==i.user.id) return i.reply({content:'This case is already claimed by <@'+caseRow.claimed_by+'>.',ephemeral:true});
+    const {error:updateError}=await supabase.from('discord_moderation_cases').update({claimed_by:i.user.id,updated_at:new Date().toISOString()}).eq('id',caseId).eq('status','PENDING');
+    if(updateError) throw updateError;
+    return i.reply({content:'You have claimed moderation case `'+caseId+'`. Another reviewer cannot decide it unless they have management override.',ephemeral:true});
+  }
+  if(i.isButton()&&i.customId.startsWith('sc_mod_evidence_')) {
+    const caseId=i.customId.slice('sc_mod_evidence_'.length);
+    const {data:caseRow,error}=await supabase.from('discord_moderation_cases').select('id,target_user_id,status').eq('id',caseId).eq('guild_id',i.guildId).maybeSingle();
+    if(error) throw error;
+    if(!caseRow||caseRow.target_user_id!==i.user.id||!['PENDING','PROCESSING'].includes(caseRow.status)) return i.reply({content:'Only the member involved can add information while this case is under review.',ephemeral:true});
+    const modal=new ModalBuilder().setCustomId('sc_mod_evidence_modal_'+caseId).setTitle('Add information to case');
+    modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('evidence').setLabel('Your response or evidence').setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(1000).setPlaceholder('Explain your side or add relevant evidence links.')));
+    return i.showModal(modal);
+  }
+  if(i.isModalSubmit()&&i.customId.startsWith('sc_mod_evidence_modal_')) {
+    const caseId=i.customId.slice('sc_mod_evidence_modal_'.length);
+    const response=clean(i.fields.getTextInputValue('evidence'),1000);
+    const {data:caseRow,error}=await supabase.from('discord_moderation_cases').select('id,target_user_id,status,evidence,ticket_channel_id,review_channel_id,review_message_id').eq('id',caseId).eq('guild_id',i.guildId).maybeSingle();
+    if(error) throw error;
+    if(!caseRow||caseRow.target_user_id!==i.user.id||!['PENDING','PROCESSING'].includes(caseRow.status)) return i.reply({content:'This case is no longer accepting member responses.',ephemeral:true});
+    const evidence=[...(Array.isArray(caseRow.evidence)?caseRow.evidence:[]),{text:response,added_by:i.user.id,added_at:new Date().toISOString(),type:'member_response'}];
+    const {error:updateError}=await supabase.from('discord_moderation_cases').update({evidence,updated_at:new Date().toISOString()}).eq('id',caseId);
+    if(updateError) throw updateError;
+    const ticket=caseRow.ticket_channel_id?await client.channels.fetch(caseRow.ticket_channel_id).catch(()=>null):null;
+    if(ticket?.isTextBased()) await ticket.send({embeds:[embed('Member response • '+i.user.tag,response,0x3498db)],allowedMentions:{parse:[]}});
+    const review=caseRow.review_channel_id?await client.channels.fetch(caseRow.review_channel_id).catch(()=>null):null;
+    if(review?.isTextBased()) await review.send({content:'📎 New member response for moderation case `'+caseId+'` • <#'+(caseRow.ticket_channel_id||'')+'>',allowedMentions:{parse:[]}});
+    return i.reply({content:'Your response has been added to the moderation case for staff to review.',ephemeral:true});
+  }
   if(i.isButton()&&i.customId.startsWith('sc_mod_approve_')) {
     const caseId=i.customId.slice('sc_mod_approve_'.length);
     return decideModerationCase(i,caseId,true);
@@ -1720,6 +1760,14 @@ Your application is private and only the designated application reviewers can ac
       const duration=cmd==='timeout'?i.options.getInteger('minutes')*60:null;
       const deleteDays=cmd==='ban'?(i.options.getInteger('delete_message_days')??0):0;
       return requestModerationCase(i,cmd.toUpperCase(),target,reason,duration,evidence,deleteDays*86400);
+    }
+    if(cmd==='mod-pending') {
+      const settings=await getSettings(i.guildId);
+      if(!await isModerationReviewer(i,settings)) return i.reply({content:'Only designated moderation reviewers can view pending cases.',ephemeral:true});
+      const {data:cases,error}=await supabase.from('discord_moderation_cases').select('id,target_user_id,action,reason,requested_by,claimed_by,created_at').eq('guild_id',i.guildId).eq('status','PENDING').order('created_at',{ascending:true}).limit(15);
+      if(error) throw error;
+      const body=(cases||[]).map((x,n)=>'**'+(n+1)+'. '+x.action+'** — <@'+x.target_user_id+'>\nCase: `'+x.id+'` • Requested by <@'+x.requested_by+'>\nClaimed: '+(x.claimed_by?'<@'+x.claimed_by+'>':'Unclaimed')+' • <t:'+Math.floor(new Date(x.created_at).getTime()/1000)+':R>\n'+clean(x.reason,180)).join('\n\n')||'There are no pending moderation cases.';
+      return i.reply({embeds:[embed('Pending moderation cases',body,0xe0a13a)],ephemeral:true});
     }
     if(cmd==='mod-history') {
       const settings=await getSettings(i.guildId);
