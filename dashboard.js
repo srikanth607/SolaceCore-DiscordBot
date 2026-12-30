@@ -160,7 +160,16 @@ async function staffCheck(accessToken){
 function requireStaff(req,res,next){if(!req.session.staff)return res.status(401).json({error:'Sign in with an authorized Discord staff account.'});next();}
 function requireConfig(req,res,next){if(!configured())return res.status(503).json({error:'Dashboard setup is incomplete. Configure Discord OAuth, bot, Supabase and session environment variables in Render.'});next();}
 app.get('/healthz',(req,res)=>res.json({ok:true,app:'SolaceCore Discord Control',authConfigured:Boolean(clientSecret&&env.DASHBOARD_SESSION_SECRET),backendConfigured:Boolean(guildId&&botToken&&supabase)}));
-app.get('/api/health',requireStaff,async(req,res)=>{try{\n const {data,error}=await supabase.from('discord_bot_heartbeat').select('bot_user,bot_version,status,last_seen_at,updated_at').eq('guild_id',guildId).maybeSingle();\n if(error)throw error;\n const seenAt=data?.last_seen_at?new Date(data.last_seen_at).getTime():0;\n const ageSeconds=seenAt?Math.max(0,Math.floor((Date.now()-seenAt)/1000)):null;\n const botOnline=Boolean(data&&String(data.status).toUpperCase()==='ONLINE'&&ageSeconds!==null&&ageSeconds<=90);\n res.json({ok:Boolean(supabase&&data),dashboard:'ONLINE',database:'CONNECTED',bot:botOnline?'ONLINE':'OFFLINE',botUser:data?.bot_user||null,botVersion:data?.bot_version||null,lastHeartbeat:data?.last_seen_at||null,heartbeatAgeSeconds:ageSeconds,checkedAt:new Date().toISOString()});\n}catch(error){res.status(503).json({ok:false,dashboard:'ONLINE',database:'ERROR',bot:'UNKNOWN',error:safe(error.message,180),checkedAt:new Date().toISOString()});}});
+app.get('/api/health',requireStaff,async(req,res)=>{
+ try{
+  const {data,error}=await supabase.from('discord_bot_heartbeat').select('bot_user,bot_version,status,last_seen_at,updated_at').eq('guild_id',guildId).maybeSingle();
+  if(error)throw error;
+  const seenAt=data?.last_seen_at?new Date(data.last_seen_at).getTime():0;
+  const ageSeconds=seenAt?Math.max(0,Math.floor((Date.now()-seenAt)/1000)):null;
+  const botOnline=Boolean(data&&String(data.status).toUpperCase()==='ONLINE'&&ageSeconds!==null&&ageSeconds<=90);
+  res.json({ok:Boolean(supabase&&data),dashboard:'ONLINE',database:'CONNECTED',bot:botOnline?'ONLINE':'OFFLINE',botUser:data?.bot_user||null,botVersion:data?.bot_version||null,lastHeartbeat:data?.last_seen_at||null,heartbeatAgeSeconds:ageSeconds,checkedAt:new Date().toISOString()});
+ }catch(error){res.status(503).json({ok:false,dashboard:'ONLINE',database:'ERROR',bot:'UNKNOWN',error:safe(error.message,180),checkedAt:new Date().toISOString()});}
+});
 app.get('/api/config',(req,res)=>{const missing=[];for(const k of ['DISCORD_GUILD_ID','DISCORD_BOT_TOKEN','DISCORD_CLIENT_SECRET','DASHBOARD_SESSION_SECRET','SUPABASE_URL','SUPABASE_SECRET_KEY'])if(!env[k]&&!(k==='SUPABASE_SECRET_KEY'&&env.SUPABASE_SERVICE_ROLE_KEY))missing.push(k);res.json({configured:missing.length===0,missing});});
 app.get('/',(req,res)=>res.sendFile(process.cwd()+'/public/index.html'));
 app.get('/dashboard',(req,res)=>res.sendFile(process.cwd()+'/public/dashboard.html'));
