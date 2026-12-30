@@ -322,21 +322,37 @@ function ticketPanelComponents(mcPage=0,dcPage=0) {
 async function ensureTicketPanel() {
   const channel=await client.channels.fetch(TICKET_PANEL_CHANNEL_ID).catch(()=>null);
   if(!channel?.isTextBased()||!channel.messages) throw new Error('Configured ticket panel channel is unavailable or not text-based.');
-  const recent=await channel.messages.fetch({limit:50}).catch(()=>null);
-  const existing=recent?.find(message=>message.author.id===client.user.id&&(
-    message.embeds.some(item=>item.footer?.text==='SolaceCore • ticket-panel-v2')||
-    message.components.some(row=>row.components.some(component=>component.customId==='solace_ticket_open'))
-  ));
-  const panel=embed('🎫 SolaceCore Support Centre','**One Community. One Experience.**\nChoose a Minecraft or Discord category below to open a private support room. Our team can claim tickets and help you directly.')
+  const settings=await getSettings(guildId);
+  const marker='SolaceCore • ticket-panel-v3';
+  let existing=null;
+  if(settings.ticketPanelMessageId) {
+    existing=await channel.messages.fetch(settings.ticketPanelMessageId).catch(()=>null);
+    if(existing?.author?.id!==client.user.id) existing=null;
+  }
+  const recent=await channel.messages.fetch({limit:100});
+  const isPanel=message=>message.author.id===client.user.id&&(
+    message.embeds.some(item=>item.footer?.text===marker||item.title==='🎫 SolaceCore Support Centre')||
+    message.components.some(row=>row.components.some(component=>['solace_ticket_select_mc','solace_ticket_select_dc','solace_ticket_open'].includes(component.customId)))
+  );
+  const matches=[...recent.values()].filter(isPanel).sort((a,b)=>a.createdTimestamp-b.createdTimestamp);
+  if(!existing) existing=matches[0]||null;
+  const panel=embed('🎫 SolaceCore Support Centre','**One Community. One Experience.**\\nChoose a Minecraft or Discord category below to open a private support room. Our team can claim tickets and help you directly.')
     .addFields(
       {name:'⛏️ Minecraft Support',value:'Server access • ranks • purchases • gameplay • reports • bugs',inline:true},
       {name:'💬 Discord Support',value:'Roles • bot • events • moderation • account linking • community',inline:true},
       {name:'⚡ What happens next?',value:'Choose a category, explain the issue in your private ticket, and wait for a staff member.',inline:false},
       {name:'🔒 Privacy reminder',value:'Never share passwords, one-time codes, recovery keys, or payment details.'}
-    ).setFooter({text:'SolaceCore • Support Centre • 60 categories'});
+    ).setFooter({text:marker});
   const payload={embeds:[panel],components:ticketPanelComponents(),allowedMentions:{parse:[]}};
   if(existing) await existing.edit(payload);
-  else await channel.send(payload);
+  else existing=await channel.send(payload);
+  const duplicates=matches.filter(message=>message.id!==existing.id);
+  for(const duplicate of duplicates) await duplicate.delete().catch(error=>logError('remove duplicate ticket panel',error));
+  if(settings.ticketPanelMessageId!==existing.id) {
+    settings.ticketPanelMessageId=existing.id;
+    await saveSettings(settings,client.user.id,guildId);
+  }
+  console.log('[SolaceCore Discord] Ticket panel synced; one persistent panel is active.');
 }
 
 async function createTicket(interaction, topic, category='general') {
