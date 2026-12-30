@@ -696,8 +696,8 @@ Your completed application goes to the private staff review channel. Shortlisted
       new ButtonBuilder().setCustomId('sc_staff_review_'+applicationId+'_REVIEWING').setLabel('Start review').setStyle(ButtonStyle.Primary),
       new ButtonBuilder().setCustomId('sc_staff_review_'+applicationId+'_INTERVIEW').setLabel('Interview').setStyle(ButtonStyle.Secondary),
       new ButtonBuilder().setCustomId('sc_staff_review_'+applicationId+'_ON_HOLD').setLabel('Hold').setStyle(ButtonStyle.Secondary),
-      new ButtonBuilder().setCustomId('sc_staff_review_'+applicationId+'_APPROVED').setLabel('Approve').setStyle(ButtonStyle.Success),
-      new ButtonBuilder().setCustomId('sc_staff_review_'+applicationId+'_DECLINED').setLabel('Decline').setStyle(ButtonStyle.Danger)
+      new ButtonBuilder().setCustomId('sc_staff_review_'+applicationId+'_APPROVED').setLabel('Accept').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId('sc_staff_review_'+applicationId+'_DECLINED').setLabel('Deny').setStyle(ButtonStyle.Danger)
     );
     const settings=await getSettings(i.guildId);
     const reviewId=settings.staffApplicationsChannelId||settings.channels?.staffApplications;
@@ -1461,7 +1461,7 @@ async function ensureStaffPanelCategory() {
   if(!applicationReviewerRoles.length) throw new Error('No designated staff application reviewer roles were found. Review channel permissions were not changed.');
   const definitions=[
     {key:'staffControlChannelId',name:'staff-command-centre',topic:'Private SolaceCore staff command centre and bot panel.'},
-    {key:'staffApplicationsChannelId',name:'staff-applications-review',topic:'Private staff application review queue.'},
+    {key:'staffApplicationsChannelId',name:'staff-applications-review',channelId:'1587775023307817011',topic:'Private staff application review queue.'},
     {key:'partnerReviewChannelId',name:'partner-applications-review',topic:'Private partnership application review queue.'},
     {key:'reportReviewChannelId',name:'community-reports-review',topic:'Private community report review queue.'},
     {key:'staffNotesChannelId',name:'staff-coordination',topic:'Private staff coordination and handover notes.'}
@@ -1475,7 +1475,9 @@ async function ensureStaffPanelCategory() {
           {id:client.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.ManageChannels,PermissionFlagsBits.ManageMessages,PermissionFlagsBits.EmbedLinks]}
         ]
       : staffOverwrites;
-    let channel=guild.channels.cache.find(c=>c.type===ChannelType.GuildText&&c.parentId===categoryId&&c.name===definition.name);
+    let channel=definition.channelId?await guild.channels.fetch(definition.channelId).catch(()=>null):null;
+    if(channel&&(!channel.isTextBased()||channel.type!==ChannelType.GuildText||channel.guildId!==guildId)) throw new Error('Configured staff application review destination is not a text channel in this server: '+definition.channelId);
+    if(!channel) channel=guild.channels.cache.find(c=>c.type===ChannelType.GuildText&&c.parentId===categoryId&&c.name===definition.name);
     if(!channel) channel=await guild.channels.create({
       name:definition.name,type:ChannelType.GuildText,parent:categoryId,topic:definition.topic,
       permissionOverwrites:permissions,reason:'Create private SolaceCore staff panel channel'
