@@ -4,6 +4,7 @@ import {
   SlashCommandBuilder, REST, Routes, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle
 } from 'discord.js';
 import { createClient } from '@supabase/supabase-js';
+import { installAdvancedFeatures } from './advanced-features.js';
 
 const env = process.env;
 const supabaseSecret = env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY;
@@ -927,6 +928,8 @@ async function syncBotHeartbeat() {
   },{onConflict:'guild_id'});
   if(error) throw error;
 }
+
+installAdvancedFeatures(client,supabase,guildId,env.DISCORD_BOT_TOKEN,logError);
 
 client.once('clientReady',async()=>{
   console.log(`[SolaceCore Discord] Online as ${client.user.tag}`);
