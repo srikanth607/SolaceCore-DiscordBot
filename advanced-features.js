@@ -189,7 +189,20 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
       if(i.commandName==='partner-panel'){
         if(!await staff(i,supabase,guildId))return i.reply({content:'Staff permission is required.',ephemeral:true});
         const channel=i.options.getChannel('channel');
-        const panel=card('SolaceCore Partner Programme','**Grow together. Build stronger communities.**\n\nWant your Discord community to become an official SolaceCore partner? Submit an application for our team to review.\n\n**What to include**\n• Your server name\n• A valid Discord invite link\n• A short description of your community\n\n**What happens next?**\n1. Submit your application using **/partner-apply**.\n2. Our staff team reviews the details.\n3. If approved, your server is featured in our partner announcements and directory.\n\n**Please note:** Partnerships are reviewed periodically and approval is not guaranteed. Keep your invite active and follow Discord's community guidelines.');
+        const panel=card('SolaceCore Partner Programme',`**Grow together. Build stronger communities.**
+Want your Discord community to become an official SolaceCore partner? Submit an application for our team to review.
+
+**What to include**
+• Your server name
+• A valid Discord invite link
+• A short description of your community
+
+**What happens next?**
+1. Submit your application using **/partner-apply**.
+2. Our staff team reviews the details.
+3. If approved, your server is featured in our partner announcements and directory.
+
+**Please note:** Partnerships are reviewed periodically and approval is not guaranteed. Keep your invite active and follow Discord's community guidelines.`);
         const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sc_partner_apply_info').setLabel('How to apply').setStyle(ButtonStyle.Primary));
         const msg=await channel.send({embeds:[panel],components:[row],allowedMentions:{parse:[]}});
         return i.reply({content:'Partner application panel posted in '+channel+' (message '+msg.id+').',ephemeral:true});
