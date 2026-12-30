@@ -576,7 +576,7 @@ async function canManageTicket(i) {
 const STAFF_APPLICATION_REVIEWER_ROLE_IDS = ['1576974656840138863','1576974669351755837','1576974673068036126','1576974675400200333'];
 
 const STAFF_APPLICATION_QUESTIONS = [
-  {key:'minecraft_username',label:'Minecraft username',title:'Minecraft username',prompt:'What is your exact Minecraft username? Use the name you currently use on SolaceCore.',placeholder:'Your in-game username',max:16,style:TextInputStyle.Short},
+  {key:'minecraft_username',label:'Minecraft username',title:'Minecraft username',prompt:'What is your Minecraft username? If you do not play Minecraft or this is not relevant to your application, write N/A.',placeholder:'Your in-game username',max:16,style:TextInputStyle.Short},
   {key:'preferred_role',label:'Preferred staff role',title:'Preferred staff role',prompt:'Which staff role or area are you interested in, and why does it suit you?',placeholder:'Helper, Support, Moderator, etc.',max:300},
   {key:'availability',label:'Availability and timezone',title:'Availability and timezone',prompt:'What days and times are you usually available? Include your timezone. Do not share your school or work timetable in detail.',placeholder:'Days, approximate hours and timezone',max:500},
   {key:'community_tenure',label:'Time in the community',title:'Your SolaceCore experience',prompt:'How long have you been part of SolaceCore, and which parts of the community do you know best?',placeholder:'Tell us about your time in SolaceCore',max:700},
@@ -751,7 +751,7 @@ Your completed application goes to the private staff review channel. Shortlisted
       const parent=await i.guild.channels.fetch('1587774018662961224').catch(()=>null);
       if(!parent||parent.type!==ChannelType.GuildCategory) return i.followUp({content:'The private interview category is unavailable. Please contact an administrator.',ephemeral:true});
       const applicant=await client.users.fetch(app.discord_user_id).catch(()=>null);
-      const reviewerRoles=STAFF_APPLICATION_REVIEWER_ROLE_IDS.map(id=>i.guild.roles.cache.get(id)).filter(Boolean);
+      const reviewerRoles=(await Promise.all(STAFF_APPLICATION_REVIEWER_ROLE_IDS.map(id=>i.guild.roles.fetch(id).catch(()=>null)))).filter(Boolean);
       interviewChannel=await i.guild.channels.create({
         name:'interview-'+(applicant?.username||app.discord_user_id).toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,18),
         type:ChannelType.GuildText,parent:parent.id,
@@ -1737,7 +1737,7 @@ client.on('messageCreate',async message=>{
     if(!raw.trim()) return message.reply('Please send your answer as a text message so I can save it.');
     const value=clean(raw,q.max);
     if(value.length<2) return message.reply('Please add a little more detail before sending your answer.');
-    if(q.key==='minecraft_username'&&!/^[A-Za-z0-9_]{3,16}$/.test(value)) return message.reply('Please enter a valid Minecraft username (3–16 letters, numbers or underscores).');
+    if(q.key==='minecraft_username'&&app.application_type==='Minecraft Staff'&&!/^[A-Za-z0-9_]{3,16}$/.test(value)) return message.reply('For Minecraft Staff applications, enter a valid Minecraft username (3–16 letters, numbers or underscores).');
     const answers={...(app.answers||{}),[q.key]:value};
     const nextIndex=index+1;
     if(nextIndex<questions.length) {
