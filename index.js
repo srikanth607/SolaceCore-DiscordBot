@@ -54,7 +54,6 @@ const commands = [
   new SlashCommandBuilder().setName('bracket-create').setDescription('Create a single-elimination event bracket').addStringOption(o=>o.setName('event_id').setDescription('Event UUID').setRequired(true)).addStringOption(o=>o.setName('name').setDescription('Bracket name').setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder().setName('bracket-result').setDescription('Record a match winner').addStringOption(o=>o.setName('match_id').setDescription('Match UUID').setRequired(true)).addUserOption(o=>o.setName('winner').setDescription('Winner').setRequired(true)).addStringOption(o=>o.setName('note').setDescription('Result note').setRequired(false)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
 
-  new SlashCommandBuilder().setName('event-teams').setDescription('Enable or disable teams for an event').addStringOption(o=>o.setName('event_id').setDescription('Event UUID').setRequired(true)).addBooleanOption(o=>o.setName('enabled').setDescription('Enable team registration').setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder().setName('team-create').setDescription('Create a team and its private Discord channels').addStringOption(o=>o.setName('event_id').setDescription('Event UUID').setRequired(true)).addStringOption(o=>o.setName('name').setDescription('Team name').setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder().setName('team-join').setDescription('Join an event team').addStringOption(o=>o.setName('team_id').setDescription('Team UUID').setRequired(true)),
   new SlashCommandBuilder().setName('team-leave').setDescription('Leave your event team').addStringOption(o=>o.setName('team_id').setDescription('Team UUID').setRequired(true)),
@@ -105,7 +104,7 @@ async function postEventMirror() {
   if(!channelId) return;
   const channel=await client.channels.fetch(channelId).catch(()=>null);
   if(!channel?.isTextBased()) return;
-  const {data:events,error}=await supabase.from('server_events').select('*').order('starts_at',{ascending:true}).limit(25);
+  const {data:events,error}=await supabase.from('server_events').select('*').order('starts_at',{ascending:true}).limit(1000);
   if(error) throw error;
   for(const e of events||[]) {
     const status=clean(e.status,30).toUpperCase();
@@ -122,7 +121,7 @@ async function postEventMirror() {
     const hash=crypto.createHash('sha256').update(JSON.stringify({e,live,ended,cancelled})).digest('hex');
     if(old?.content_hash===hash) continue;
     let msg=old?.discord_message_id?await channel.messages.fetch(old.discord_message_id).catch(()=>null):null;
-    const card=embed(clean(e.title,240)||'Solace Event',clean(e.description,3000)||'Event details on the website.',cancelled||ended?0x7b8490:live?0x39c987:0x67d5ff).addFields(fields);
+    const card=embed(clean(e.title,240)||'Solace Event',clean(e.description,3000)||'Event details on the website.',cancelled||ended?0x7b8490:live?0x39c987:0x67d5ff).setURL(websiteUrl+'/#events').addFields([{name:'Category',value:clean(e.category||'COMMUNITY',40),inline:true},{name:'Teams',value:e.teams_enabled?'Enabled · create/join in Discord':'Disabled · managed on website',inline:true},{name:'Registration',value:e.registration_required?'Required':'Open',inline:true},...fields]);
     const content=cancelled?'❌ Event cancelled':ended?'🏁 Event ended':live?'🟢 Event is LIVE': '📢 New / updated SolaceCore event';
     if(msg) await msg.edit({content,embeds:[card],allowedMentions:{parse:[]}});
     else if(!cancelled&&!ended) msg=await channel.send({content,embeds:[card],allowedMentions:{parse:[]}});
@@ -376,22 +375,13 @@ async function handleInteraction(i) {
       return i.reply({content:'Redemption '+data.status.toLowerCase()+'.',ephemeral:true});
     }
 
-    if(cmd==='event-teams') {
-      const eventId=i.options.getString('event_id'), enabled=i.options.getBoolean('enabled');
-      const {data:event,error:eventError}=await supabase.from('server_events').select('id,title').eq('id',eventId).maybeSingle();
-      if(eventError) throw eventError;
-      if(!event) return i.reply({content:'Event not found.',ephemeral:true});
-      const {error}=await supabase.from('server_events').update({teams_enabled:enabled,updated_at:new Date().toISOString()}).eq('id',eventId);
-      if(error) throw error;
-      return i.reply({content:'Teams are now '+(enabled?'enabled':'disabled')+' for '+clean(event.title,100)+'. Existing teams and channels are preserved.',ephemeral:true});
-    }
     if(cmd==='team-create') {
       const eventId=i.options.getString('event_id'), teamName=clean(i.options.getString('name'),70);
       if(!teamName) return i.reply({content:'Enter a valid team name.',ephemeral:true});
       const {data:event,error:eventError}=await supabase.from('server_events').select('id,title,teams_enabled').eq('id',eventId).maybeSingle();
       if(eventError) throw eventError;
       if(!event) return i.reply({content:'Event not found.',ephemeral:true});
-      if(!event.teams_enabled) return i.reply({content:'Teams are disabled for this event. Enable them on the website or with /event-teams first.',ephemeral:true});
+      if(!event.teams_enabled) return i.reply({content:'Teams are disabled for this event. Enable them in the SolaceCore website event manager first.',ephemeral:true});
       const {data:existing,error:existingError}=await supabase.from('discord_event_teams').select('id').eq('event_id',eventId).ilike('name',teamName).maybeSingle();
       if(existingError) throw existingError;
       if(existing) return i.reply({content:'A team with that name already exists for this event.',ephemeral:true});
