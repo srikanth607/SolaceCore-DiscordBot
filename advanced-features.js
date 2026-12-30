@@ -65,7 +65,7 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
         console.log('[SolaceCore Advanced] Commands reconciled without bulk overwrite; '+updated+' updated, '+missing.length+' new command(s) awaiting Discord command-create quota reset.');
         // Keep one persistent public partner application panel in the configured channel.
         try {
-          const partnerPanelChannelId='1587778115990458440';
+          const partnerPanelChannelId='1577664856625127434';
           const channel=await client.channels.fetch(partnerPanelChannelId).catch(()=>null);
           if(!channel||!channel.isTextBased()) throw new Error('Configured public partner panel channel is missing or is not a text channel.');
           const panel=card('SolaceCore Partner Programme',`**Grow together. Build stronger communities.**
@@ -181,6 +181,49 @@ Want your Discord community to become an official SolaceCore partner? Submit an 
 
   async function handle(i){
     if(!i.inGuild()||i.guildId!==guildId)return false;
+    if(i.isButton()&&i.customId.startsWith('sc_partner_review_')) {
+      const parts=i.customId.split('_'),id=parts[3],approve=parts[4]==='accept';
+      if(!['accept','reject'].includes(parts[4]))return i.reply({content:'Invalid partner review action.',ephemeral:true});
+      if(!await staff(i,supabase,guildId))return i.reply({content:'Staff permission is required to review partner applications.',ephemeral:true});
+      await i.deferUpdate();
+      const {data:p,error}=await supabase.from('discord_partners').select('*').eq('id',id).eq('guild_id',guildId).eq('status','PENDING').maybeSingle();
+      if(error)throw error;
+      if(!p)return i.followUp({content:'This partner application has already been reviewed or could not be found.',ephemeral:true});
+      const {data:cfg,error:cfgError}=await supabase.from('discord_guild_settings').select('settings').eq('guild_id',guildId).maybeSingle();
+      if(cfgError)throw cfgError;
+      const channelId=cfg?.settings?.partnerChannelId||'1577664856625127434';
+      const channel=await client.channels.fetch(channelId).catch(()=>null);
+      if(approve&&!channel?.isTextBased())return i.followUp({content:'The partner feature channel is unavailable. Set it with /partner-channel.',ephemeral:true});
+      const status=approve?'APPROVED':'REJECTED',now=new Date().toISOString();
+      const {data:updated,error:updateError}=await supabase.from('discord_partners').update({
+        status,reviewed_by:i.user.id,review_note:'Reviewed using application buttons.',reviewed_at:now,
+        expires_at:approve?new Date(Date.now()+90*86400000).toISOString():null,
+        announcement_channel_id:approve?channel.id:null
+      }).eq('id',id).eq('status','PENDING').select('*').maybeSingle();
+      if(updateError)throw updateError;
+      if(!updated)return i.followUp({content:'This application was already reviewed.',ephemeral:true});
+      if(approve) {
+        const feature=card('🌟 Official SolaceCore Partner: '+safe(updated.server_name,80),'This community has been accepted as an official SolaceCore partner.');
+        feature.addFields(
+          {name:'Community',value:safe(updated.server_name,80),inline:true},
+          {name:'Partnership status',value:'Official SolaceCore Partner',inline:true},
+          {name:'About',value:safe(updated.description,950),inline:false},
+          {name:'Join their community',value:safe(updated.invite_url,300),inline:false},
+          {name:'Next review',value:'<t:'+Math.floor((Date.now()+90*86400000)/1000)+':D>',inline:true}
+        );
+        const msg=await channel.send({embeds:[feature],allowedMentions:{parse:[]}});
+        await supabase.from('discord_partners').update({announcement_message_id:msg.id}).eq('id',id);
+      }
+      const applicant=await client.users.fetch(updated.applicant_user_id).catch(()=>null);
+      if(applicant)await applicant.send({embeds:[card(approve?'🎉 Partner application accepted!':'Partner application update',
+        approve?'Your community **'+safe(updated.server_name,80)+'** has been accepted as an official SolaceCore partner and featured in our partner channel.':'Thank you for applying. After review, we are unable to accept **'+safe(updated.server_name,80)+'** as a partner at this time.',
+        approve?0x2ecc71:0xe74c3c)]}).catch(()=>{});
+      const resultCard=card('🤝 Partner application • '+status,
+        '**Applicant:** <@'+updated.applicant_user_id+'>\n**Community:** '+safe(updated.server_name,80)+'\n**Application ID:** '+id+'\n**Decision by:** <@'+i.user.id+'>',
+        approve?0x2ecc71:0xe74c3c);
+      await i.message.edit({embeds:[resultCard],components:[],allowedMentions:{parse:[]}});
+      return i.followUp({content:approve?'Partner accepted, feature announcement published, and applicant notified.':'Partner application rejected and applicant notified.',ephemeral:true});
+    }
     if(i.isChatInputCommand()){
       if(i.commandName==='giveaway-create'){
         if(!await staff(i,supabase,guildId))return i.reply({content:'Staff permission is required to create giveaways.',ephemeral:true});
@@ -262,7 +305,6 @@ Want your Discord community to become an official SolaceCore partner? Submit an 
         const validInvitePath=inviteHost==='discord.gg'?inviteParts.length===1:inviteParts.length===2&&inviteParts[0]==='invite';
         const code=validInvitePath?inviteParts[inviteParts.length-1]:'';
         if(!['http:','https:'].includes(inviteUrl.protocol)||!validInviteHost||!code||!/^[A-Za-z0-9-]+$/.test(code))return i.reply({content:'Please provide a valid Discord invite URL.',ephemeral:true});
-        if(!match)return i.reply({content:'Please provide a valid Discord invite URL.',ephemeral:true});
         const {data:dupe,error:dupeError}=await supabase.from('discord_partners').select('id,status').eq('guild_id',guildId).eq('invite_code',code).in('status',['PENDING','APPROVED','PAUSED']).maybeSingle();
         if(dupeError)throw dupeError;
         if(dupe)return i.reply({content:'This invite is already submitted or listed as a partner. Application: '+dupe.id,ephemeral:true});
@@ -273,7 +315,19 @@ Want your Discord community to become an official SolaceCore partner? Submit an 
         const reviewChannelId=cfg.data?.settings?.partnerReviewChannelId;
         const reviewChannel=reviewChannelId?await client.channels.fetch(reviewChannelId).catch(()=>null):null;
         if(reviewChannel?.isTextBased()){
-          await reviewChannel.send({embeds:[card('🤝 Partner application: '+name,'**Applicant:** <@'+i.user.id+'>\n**Invite:** '+invite+'\n**About:** '+description+'\n**Application ID:** '+app.id)],allowedMentions:{users:[i.user.id]}});
+          const reviewCard=card('🤝 Partner application: '+name,'A new partner application has been submitted. Review the details below.');
+          reviewCard.addFields(
+            {name:'Applicant',value:'<@'+i.user.id+'>',inline:true},
+            {name:'Server / community',value:name,inline:true},
+            {name:'Invite',value:invite,inline:false},
+            {name:'About',value:description,inline:false},
+            {name:'Application ID',value:app.id,inline:false}
+          );
+          const controls=new ActionRowBuilder().addComponents(
+            new ButtonBuilder().setCustomId('sc_partner_review_'+app.id+'_accept').setLabel('Accept & Feature').setEmoji('🌟').setStyle(ButtonStyle.Success),
+            new ButtonBuilder().setCustomId('sc_partner_review_'+app.id+'_reject').setLabel('Reject').setStyle(ButtonStyle.Danger)
+          );
+          await reviewChannel.send({embeds:[reviewCard],components:[controls],allowedMentions:{users:[i.user.id]}});
         }
         return i.reply({content:'Your partner application has been submitted for staff review. ID: '+app.id,ephemeral:true});
       }
@@ -486,7 +540,26 @@ Want your Discord community to become an official SolaceCore partner? Submit an 
       const cfg=await supabase.from('discord_guild_settings').select('settings').eq('guild_id',guildId).maybeSingle();if(cfg.error)throw cfg.error;
       const reviewId=cfg.data?.settings?.partnerReviewChannelId;
       const review=reviewId?await client.channels.fetch(reviewId).catch(()=>null):null;
-      if(review?.isTextBased())await review.send({embeds:[card('🤝 Partner application: '+name,'**Applicant:** <@'+i.user.id+'>\\n**Invite:** '+invite+'\\n**About:** '+description+'\\n**Activity:** '+activity+'\\n**Partnership goals:** '+reason+'\\n**Application ID:** '+app.id)],allowedMentions:{users:[i.user.id]}});
+      if(review?.isTextBased()) {
+        const reviewCard=card('🤝 Partner application: '+name,'A new partner application has been submitted. Review each section below.');
+        reviewCard.addFields(
+          {name:'Applicant',value:'<@'+i.user.id+'>',inline:true},
+          {name:'Server / community',value:name,inline:true},
+          {name:'Invite',value:invite,inline:false},
+          {name:'About',value:description,inline:false},
+          {name:'Activities & features',value:activity,inline:false},
+          {name:'Partnership goals',value:reason,inline:false},
+          {name:'Application ID',value:app.id,inline:false}
+        );
+        const controls=new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setCustomId('sc_partner_review_'+app.id+'_accept').setLabel('Accept & Feature').setEmoji('🌟').setStyle(ButtonStyle.Success),
+          new ButtonBuilder().setCustomId('sc_partner_review_'+app.id+'_reject').setLabel('Reject').setStyle(ButtonStyle.Danger)
+        );
+        await review.send({embeds:[reviewCard],components:[controls],allowedMentions:{users:[i.user.id]}});
+      } else {
+        await supabase.from('discord_partners').delete().eq('id',app.id);
+        return i.reply({content:'Your answers were saved, but the private partner review channel is unavailable. Please contact management; your application was not submitted.',ephemeral:true});
+      }
       return i.reply({content:'Your partner application has been submitted privately for staff review. ID: '+app.id,ephemeral:true});
     }
     if(i.isButton()&&i.customId.startsWith('sc_giveaway_')){
