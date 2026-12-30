@@ -23,8 +23,12 @@ const client = new Client({
   partials: [Partials.Channel, Partials.Message, Partials.GuildMember]
 });
 const clean = (v, n=1000) => String(v ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0,n);
-const embed = (title, description, color=0x67d5ff) =>
-  new EmbedBuilder().setColor(color).setTitle(title).setDescription(description).setFooter({text:'SolaceCore • One Community. One Experience.'}).setTimestamp();
+const embed = (title, description, color=0x67d5ff) => {
+  const words=String(title||'').toLowerCase().replace(/[^a-z0-9 ]/g,' ').split(/\\s+/).filter(Boolean);
+  const mark=solaceEmojiText(words,words.join('').length%40,'✨');
+  const footer=solaceEmojiText(['solace','community','brand'],39,'❄️');
+  return new EmbedBuilder().setColor(color).setTitle((mark?mark+' ':'')+title).setDescription(description).setFooter({text:(footer?footer+' ':'')+'SolaceCore • One Community. One Experience.'}).setTimestamp();
+};
 const logError = (where, error) => console.error('[SolaceCore Discord]', where, error?.message || error);
 const commands = [
   new SlashCommandBuilder().setName('setup').setDescription('Create missing SolaceCore Discord channels and roles').setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
@@ -315,6 +319,10 @@ function solaceCustomEmoji(keywords=[],slot=0,fallback='🎫') {
   return {id:chosen.id,name:chosen.name,animated:chosen.animated};
 }
 
+function solaceEmojiText(keywords=[],slot=0,fallback='✨') {
+  const emoji=solaceCustomEmoji(keywords,slot,fallback);
+  return typeof emoji==='string'?emoji:(emoji.animated?'<a:'+emoji.name+':'+emoji.id+'>':'<:'+emoji.name+':'+emoji.id+'>');
+}
 function ticketPanelComponents(mcPage=0,dcPage=0) {
   const makeMenu=(kind,items,page,placeholder)=>new ActionRowBuilder().addComponents(
     new StringSelectMenuBuilder()
@@ -1082,6 +1090,8 @@ installAdvancedFeatures(client,supabase,guildId,env.DISCORD_BOT_TOKEN,logError);
 
 client.once('clientReady',async()=>{
   console.log(`[SolaceCore Discord] Online as ${client.user.tag}`);
+  const emojiGuild=client.guilds.cache.get(guildId);
+  if(emojiGuild) { await emojiGuild.emojis.fetch().catch(e=>logError('custom emoji cache refresh',e)); console.log(`[SolaceCore Discord] Loaded ${emojiGuild.emojis.cache.size} custom server emojis.`); }
   await syncBotHeartbeat().catch(e=>logError('heartbeat',e));
   setInterval(()=>syncBotHeartbeat().catch(e=>logError('heartbeat',e)),30000);
   try { const rest=new REST({version:'10'}).setToken(env.DISCORD_BOT_TOKEN); await rest.put(Routes.applicationGuildCommands(client.user.id,guildId),{body:commands}); console.log('[SolaceCore Discord] Guild slash commands registered.'); }
