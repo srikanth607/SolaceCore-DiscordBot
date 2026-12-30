@@ -185,11 +185,25 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
         if(!staff(i))return i.reply({content:'Staff permission is required.',ephemeral:true});
         const {data,error}=await supabase.from('discord_tickets').select('status,priority,created_at,closed_at,claimed_by').eq('guild_id',guildId).order('created_at',{ascending:false}).limit(500);
         if(error)throw error;
+        const {data:ratings,error:ratingError}=await supabase.from('discord_ticket_feedback').select('rating').eq('guild_id',guildId).limit(500);
+        if(ratingError)throw ratingError;
         const rows=data||[],open=rows.filter(x=>x.status==='OPEN'),closed=rows.filter(x=>x.status==='CLOSED'),urgent=open.filter(x=>x.priority==='URGENT').length;
         const avg=closed.filter(x=>x.closed_at).map(x=>(new Date(x.closed_at)-new Date(x.created_at))/60000).filter(Number.isFinite);
         const minutes=avg.length?Math.round(avg.reduce((a,b)=>a+b,0)/avg.length):null;
-        return i.reply({ephemeral:true,embeds:[card('📈 Support workload','**Open:** '+open.length+'\n**Closed (latest 500):** '+closed.length+'\n**Urgent open:** '+urgent+'\n**Claimed open:** '+open.filter(x=>x.claimed_by).length+'\n**Average time to close:** '+(minutes===null?'Not enough data':minutes+' minutes'))]});
+        const score=(ratings||[]).length?(ratings.reduce((a,b)=>a+b.rating,0)/ratings.length).toFixed(2):'No ratings yet';
+        return i.reply({ephemeral:true,embeds:[card('📈 Support workload','**Open:** '+open.length+'\\n**Closed (latest 500):** '+closed.length+'\\n**Urgent open:** '+urgent+'\\n**Claimed open:** '+open.filter(x=>x.claimed_by).length+'\\n**Average time to close:** '+(minutes===null?'Not enough data':minutes+' minutes')+'\\n**Average satisfaction:** '+score)]});
       }
+    }
+    if(i.isButton()&&i.customId.startsWith('solace_ticket_rate_')){
+      const parts=i.customId.split('_'),rating=Number(parts[parts.length-1]),ticketId=parts.slice(3,-1).join('_');
+      if(!Number.isInteger(rating)||rating<1||rating>5)return i.reply({content:'That rating is invalid.',ephemeral:true});
+      const {data:t,error}=await supabase.from('discord_tickets').select('id,opener_user_id,status').eq('id',ticketId).eq('guild_id',guildId).maybeSingle();
+      if(error)throw error;
+      if(!t||t.opener_user_id!==i.user.id||t.status!=='CLOSED')return i.reply({content:'Only the ticket opener can rate a closed ticket.',ephemeral:true});
+      const {error:saveError}=await supabase.from('discord_ticket_feedback').upsert({guild_id:guildId,ticket_id:ticketId,discord_user_id:i.user.id,rating},{onConflict:'ticket_id,discord_user_id'});
+      if(saveError)throw saveError;
+      await i.message.edit({components:[]}).catch(()=>{});
+      return i.reply({content:'Thank you. Your support rating has been saved.',ephemeral:true});
     }
     if(i.isButton()&&i.customId.startsWith('sc_giveaway_')){
       const id=i.customId.slice('sc_giveaway_'.length);
