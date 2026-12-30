@@ -186,7 +186,8 @@ app.get('/api/operations',requireStaff,async(req,res)=>{try{
   supabase.from('discord_suggestions').select('id,discord_user_id,idea,status,created_at').eq('guild_id',guildId).order('created_at',{ascending:false}).limit(40),
   supabase.from('discord_polls').select('id,question,status,ends_at').eq('guild_id',guildId).order('created_at',{ascending:false}).limit(20),
   supabase.from('discord_member_case_notes').select('id,discord_user_id,author_user_id,note,created_at').eq('guild_id',guildId).order('created_at',{ascending:false}).limit(30),
-  supabase.from('discord_ticket_feedback').select('rating').eq('guild_id',guildId).limit(500),\n  supabase.from('discord_giveaways').select('id,prize,winner_count,ends_at,status,created_at').eq('guild_id',guildId).order('created_at',{ascending:false}).limit(30)
+  supabase.from('discord_ticket_feedback').select('rating').eq('guild_id',guildId).limit(500),
+  supabase.from('discord_giveaways').select('id,prize,winner_count,ends_at,status,created_at').eq('guild_id',guildId).order('created_at',{ascending:false}).limit(30)
  ]);
  const all=[tickets,suggestions,polls,cases,feedback];
  res.json({tickets:tickets.data||[],suggestions:suggestions.data||[],polls:polls.data||[],caseNotes:cases.data||[],feedback:feedback.data||[],giveaways:giveaways.data||[],warnings:[...all,giveaways].filter(x=>x.error).map(x=>x.error.message)});
