@@ -9,8 +9,6 @@ const staff=i=>Boolean(i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)
 
 export function installAdvancedFeatures(client,supabase,guildId,token,logError=()=>{}) {
   const commands=[
-    new SlashCommandBuilder().setName('giveaway').setDescription('Create a timed community giveaway').addStringOption(o=>o.setName('prize').setDescription('Giveaway prize').setMaxLength(150).setRequired(true)).addIntegerOption(o=>o.setName('hours').setDescription('Duration in hours').setMinValue(1).setMaxValue(168).setRequired(true)).addIntegerOption(o=>o.setName('winners').setDescription('Number of winners').setMinValue(1).setMaxValue(10).setRequired(true)).addChannelOption(o=>o.setName('channel').setDescription('Where to publish').addChannelTypes(ChannelType.GuildText).setRequired(false)),
-    new SlashCommandBuilder().setName('giveaway-winner').setDescription('Select an eligible giveaway winner after entries close').addStringOption(o=>o.setName('giveaway_id').setDescription('Giveaway ID').setRequired(true)).addUserOption(o=>o.setName('member').setDescription('Eligible entrant selected by staff').setRequired(true)),
     new SlashCommandBuilder().setName('poll-create').setDescription('Create a live button-voting poll').addStringOption(o=>o.setName('question').setDescription('Poll question').setMaxLength(200).setRequired(true)).addStringOption(o=>o.setName('option_one').setDescription('First option').setMaxLength(80).setRequired(true)).addStringOption(o=>o.setName('option_two').setDescription('Second option').setMaxLength(80).setRequired(true)).addIntegerOption(o=>o.setName('hours').setDescription('Auto-close after hours (1–168)').setMinValue(1).setMaxValue(168).setRequired(false)),
     new SlashCommandBuilder().setName('suggestion-create').setDescription('Submit a suggestion for staff review').addStringOption(o=>o.setName('idea').setDescription('Your idea').setMaxLength(1500).setRequired(true)),
     new SlashCommandBuilder().setName('case-note').setDescription('Add a private staff note to a member case').addUserOption(o=>o.setName('member').setDescription('Member').setRequired(true)).addStringOption(o=>o.setName('note').setDescription('Private staff note').setMaxLength(1200).setRequired(true)),
@@ -36,18 +34,6 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
     const timer=setTimeout(register,5000);timer.unref?.();
   });
 
-  async function finishGiveaways(){
-    const {data,error}=await supabase.from('discord_giveaways').select('*').eq('guild_id',guildId).eq('status','OPEN').lte('ends_at',new Date().toISOString()).limit(10);
-    if(error)throw error;
-    for(const g of data||[]){
-      const {count,error:entryError}=await supabase.from('discord_giveaway_entries').select('id',{count:'exact',head:true}).eq('giveaway_id',g.id);
-      if(entryError)throw entryError;
-      const {error:updateError}=await supabase.from('discord_giveaways').update({status:'ENDED',ended_at:new Date().toISOString()}).eq('id',g.id).eq('status','OPEN');
-      if(updateError)throw updateError;
-      const channel=await client.channels.fetch(g.channel_id).catch(()=>null);
-      if(channel?.isTextBased())await channel.send({embeds:[card('🎉 Giveaway entries closed: '+safe(g.prize,150),(count||0)+' eligible entries received. Staff will review entries and announce the selected winner(s).',0x67d5ff)]});
-    }
-  }
   async function finishPolls(){
     const {data:due,error}=await supabase.from('discord_polls').select('*').eq('guild_id',guildId).eq('status','OPEN').lte('ends_at',new Date().toISOString()).limit(10);
     if(error)throw error;
@@ -66,45 +52,11 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
       }
     }
   }
-  const giveawayTimer=setInterval(()=>finishGiveaways().catch(e=>logError('giveaway scheduler',e)),30000);
-  giveawayTimer.unref?.();
   const pollTimer=setInterval(()=>finishPolls().catch(e=>logError('poll scheduler',e)),30000);pollTimer.unref?.();
 
   async function handle(i){
     if(!i.inGuild()||i.guildId!==guildId)return false;
     if(i.isChatInputCommand()){
-      if(i.commandName==='giveaway'){
-        if(!staff(i))return i.reply({content:'Staff permission is required to create a giveaway.',ephemeral:true});
-        const prize=safe(i.options.getString('prize'),150),hours=i.options.getInteger('hours'),count=i.options.getInteger('winners'),channel=i.options.getChannel('channel')||i.channel;
-        const ends=new Date(Date.now()+hours*3600000).toISOString();
-        const {data,error}=await supabase.from('discord_giveaways').insert({guild_id:guildId,channel_id:channel.id,host_user_id:i.user.id,prize,winner_count:count,ends_at:ends,status:'OPEN'}).select('id').single();
-        if(error)throw error;
-        const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sc_giveaway_'+data.id).setLabel('Enter Giveaway').setEmoji('🎉').setStyle(ButtonStyle.Primary));
-        const msg=await channel.send({embeds:[card('🎉 SolaceCore Giveaway', '**Prize:** '+prize+'\n**Winners:** '+count+'\n**Ends:** <t:'+Math.floor(new Date(ends).getTime()/1000)+':R>\n**Hosted by:** '+i.user)],components:[row]});
-        await supabase.from('discord_giveaways').update({message_id:msg.id}).eq('id',data.id);
-        return i.reply({content:'Giveaway published in '+channel+'.',ephemeral:true});
-      }
-      if(i.commandName==='giveaway-winner'){
-        if(!staff(i))return i.reply({content:'Staff permission is required to select giveaway winners.',ephemeral:true});
-        const id=safe(i.options.getString('giveaway_id'),40),member=i.options.getUser('member');
-        const {data:g,error}=await supabase.from('discord_giveaways').select('id,channel_id,prize,winner_count,winners,status').eq('id',id).eq('guild_id',guildId).maybeSingle();
-        if(error)throw error;
-        if(!g||g.status!=='ENDED')return i.reply({content:'That giveaway was not found or its entries are still open.',ephemeral:true});
-        const {data:entry,error:entryError}=await supabase.from('discord_giveaway_entries').select('id').eq('giveaway_id',id).eq('discord_user_id',member.id).maybeSingle();
-        if(entryError)throw entryError;
-        if(!entry)return i.reply({content:'That member did not enter this giveaway.',ephemeral:true});
-        const winners=Array.isArray(g.winners)?g.winners:[];
-        if(winners.includes(member.id))return i.reply({content:'That member has already been selected.',ephemeral:true});
-        if(winners.length>=Number(g.winner_count))return i.reply({content:'All winner slots have already been filled.',ephemeral:true});
-        winners.push(member.id);
-        const {error:updateError}=await supabase.from('discord_giveaways').update({winners}).eq('id',id).eq('guild_id',guildId);
-        if(updateError)throw updateError;
-        if(winners.length===Number(g.winner_count)){
-          const channel=await client.channels.fetch(g.channel_id).catch(()=>null);
-          if(channel?.isTextBased())await channel.send({embeds:[card('🏆 Giveaway winner: '+safe(g.prize,150),winners.map(x=>'<@'+x+'>').join(', '),0x39c987)],allowedMentions:{users:winners}});
-        }
-        return i.reply({content:'Winner selection recorded for '+member.tag+'.',ephemeral:true});
-      }
       if(i.commandName==='poll-create'){
         const question=safe(i.options.getString('question'),200),a=safe(i.options.getString('option_one'),80),b=safe(i.options.getString('option_two'),80),hours=i.options.getInteger('hours')||24;
         const ends=new Date(Date.now()+hours*3600000).toISOString();
@@ -204,15 +156,6 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
       if(saveError)throw saveError;
       await i.message.edit({components:[]}).catch(()=>{});
       return i.reply({content:'Thank you. Your support rating has been saved.',ephemeral:true});
-    }
-    if(i.isButton()&&i.customId.startsWith('sc_giveaway_')){
-      const id=i.customId.slice('sc_giveaway_'.length);
-      const {data:g,error}=await supabase.from('discord_giveaways').select('id,status,ends_at').eq('id',id).maybeSingle();
-      if(error)throw error;
-      if(!g||g.status!=='OPEN'||new Date(g.ends_at)<=new Date())return i.reply({content:'This giveaway has ended.',ephemeral:true});
-      const {error:entryError}=await supabase.from('discord_giveaway_entries').upsert({giveaway_id:id,discord_user_id:i.user.id},{onConflict:'giveaway_id,discord_user_id'});
-      if(entryError)throw entryError;
-      return i.reply({content:'You are entered in the giveaway. Good luck!',ephemeral:true});
     }
     if(i.isButton()&&i.customId.startsWith('sc_poll_')){
       const [, , id,choice]=i.customId.split('_');
