@@ -470,7 +470,7 @@ async function handleInteraction(i) {
     }
     await i.channel.permissionOverwrites.edit(ticket.opener_user_id,{SendMessages:false});
     await i.channel.setName(('closed-'+i.channel.name).slice(0,90)).catch(()=>{});
-    return i.reply({embeds:[embed('🔒 Ticket Closed','Closed by '+i.user+'.\\n**Reason:** '+reason+'\\nA transcript was sent to the configured staff log channel when available.',0x7b8490)]});
+    return i.reply({embeds:[embed('🔒 Ticket Closed','Closed by '+i.user+'.\\n**Reason:** '+reason+'\\nA transcript was sent to the configured staff log channel when available.\\n\\nHow was your support experience?')],components:[new ActionRowBuilder().addComponents(...[1,2,3,4,5].map(rating=>new ButtonBuilder().setCustomId('solace_ticket_rate_'+ticket.id+'_'+rating).setLabel(String(rating)+' ★').setStyle(rating>=4?ButtonStyle.Success:rating>=3?ButtonStyle.Secondary:ButtonStyle.Danger)))]});
   }
   if(!i.isChatInputCommand()) return;
   const cmd=i.commandName;
