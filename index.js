@@ -1123,6 +1123,65 @@ async function syncMinecraftRelay() {
   }
 }
 
+async function ensureStaffPanelCategory() {
+  const categoryId='1587774018662961224';
+  const configuredStaffRoleId='1587750613263847445';
+  const guild=await client.guilds.fetch(guildId);
+  await guild.channels.fetch();
+  await guild.roles.fetch();
+  const category=await guild.channels.fetch(categoryId).catch(()=>null);
+  if(!category||category.type!==ChannelType.GuildCategory) {
+    throw new Error('Configured staff panel parent is missing or is not a category: '+categoryId);
+  }
+  const staffRole=await guild.roles.fetch(configuredStaffRoleId).catch(()=>null);
+  if(!staffRole) throw new Error('Configured staff role is missing: '+configuredStaffRoleId);
+  const staffOverwrites=[
+    {id:guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},
+    {id:staffRole.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.EmbedLinks,PermissionFlagsBits.AttachFiles,PermissionFlagsBits.UseApplicationCommands]}
+  ];
+  const definitions=[
+    {key:'staffControlChannelId',name:'staff-command-centre',topic:'Private SolaceCore staff command centre and bot panel.'},
+    {key:'staffApplicationsChannelId',name:'staff-applications-review',topic:'Private staff application review queue.'},
+    {key:'partnerReviewChannelId',name:'partner-applications-review',topic:'Private partnership application review queue.'},
+    {key:'reportReviewChannelId',name:'community-reports-review',topic:'Private community report review queue.'},
+    {key:'staffNotesChannelId',name:'staff-coordination',topic:'Private staff coordination and handover notes.'}
+  ];
+  const settings=await getSettings(guildId);
+  for(const definition of definitions) {
+    let channel=guild.channels.cache.find(c=>c.type===ChannelType.GuildText&&c.parentId===categoryId&&c.name===definition.name);
+    if(!channel) channel=await guild.channels.create({
+      name:definition.name,type:ChannelType.GuildText,parent:categoryId,topic:definition.topic,
+      permissionOverwrites:staffOverwrites,reason:'Create private SolaceCore staff panel channel'
+    });
+    else {
+      await channel.permissionOverwrites.set(staffOverwrites,'Enforce SolaceCore staff-only panel permissions');
+      if(channel.parentId!==categoryId) await channel.setParent(categoryId,{lockPermissions:false,reason:'Keep staff panel inside configured category'});
+    }
+    settings[definition.key]=channel.id;
+  }
+  await saveSettings(settings,client.user.id,guildId);
+  const hub=await guild.channels.fetch(settings.staffControlChannelId);
+  const recent=await hub.messages.fetch({limit:50});
+  const marker='solacecore-staff-control-panel-v1';
+  const existing=[...recent.values()].find(m=>m.author.id===client.user.id&&m.embeds.some(e=>e.footer?.text?.includes(marker)));
+  const panel=embed('SolaceCore • Staff Control Centre',
+    '**Private staff workspace**\\n\\n'+
+    '• **Staff applications:** review new staff applications in <#'+settings.staffApplicationsChannelId+'>.\\n'+
+    '• **Partnerships:** review partner requests in <#'+settings.partnerReviewChannelId+'>.\\n'+
+    '• **Community reports:** review routed reports in <#'+settings.reportReviewChannelId+'>.\\n'+
+    '• **Staff coordination:** handovers and internal discussion in <#'+settings.staffNotesChannelId+'>.\\n\\n'+
+    '**Useful commands**\\n'+
+    '`/config` — view configured channels\\n'+
+    '`/staff-application-panel` — publish the public staff application panel\\n'+
+    '`/partner-panel` — publish the public partnership panel\\n'+
+    '`/partner-list` — view approved partners\\n'+
+    '`/partner-stats` — partnership overview',
+    0x263b57).setFooter({text:'SolaceCore • One Community. One Experience. • '+marker});
+  if(existing) await existing.edit({embeds:[panel],components:[],allowedMentions:{parse:[]}});
+  else await hub.send({embeds:[panel],allowedMentions:{parse:[]}});
+  console.log('[SolaceCore Discord] Staff-only panel category synced; permissions restricted to configured staff role.');
+}
+
 async function syncBotHeartbeat() {
   const {error}=await supabase.from('discord_bot_heartbeat').upsert({
     guild_id:guildId,bot_user:client.user?.tag||'',bot_version:'2.0.0',
