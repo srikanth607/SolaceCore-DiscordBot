@@ -380,6 +380,7 @@ async function createTicket(interaction, topic, category='general') {
   });
   const {error}=await supabase.from('discord_tickets').insert({guild_id:interaction.guildId,channel_id:channel.id,opener_user_id:interaction.user.id,opener_tag:interaction.user.tag,category});
   if(error) throw error;
+  await syncTicketChannelMeta(channel,{status:'OPEN',priority:'NORMAL',category,claimed_by:null});
   await channel.send({content:'<@!'+interaction.user.id+'>',embeds:[embed('Support ticket','**Topic:** '+clean(topic,1500)+'\nA staff member will assist you. Do not share passwords or private account credentials.')],components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('solace_ticket_claim').setLabel('Claim Ticket').setEmoji(solaceCustomEmoji(['claim','staff','support'],2,'🙋')).setStyle(ButtonStyle.Primary),new ButtonBuilder().setCustomId('solace_ticket_add_member').setLabel('Add Member').setEmoji(solaceCustomEmoji(['add','plus','member'],3,'➕')).setStyle(ButtonStyle.Secondary),new ButtonBuilder().setCustomId('solace_ticket_close').setLabel('Close Ticket').setEmoji(solaceCustomEmoji(['close','lock'],4,'🔒')).setStyle(ButtonStyle.Danger)),new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('solace_ticket_details').setLabel('Ticket Details').setEmoji(solaceCustomEmoji(['info','details'],5,'ℹ️')).setStyle(ButtonStyle.Secondary),new ButtonBuilder().setCustomId('solace_ticket_rename').setLabel('Rename Ticket').setEmoji(solaceCustomEmoji(['edit','rename','pencil'],6,'✏️')).setStyle(ButtonStyle.Secondary),new ButtonBuilder().setCustomId('solace_ticket_request_staff').setLabel('Request Staff').setEmoji(solaceCustomEmoji(['notify','bell','ping'],7,'🔔')).setStyle(ButtonStyle.Success)),new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId('solace_ticket_priority').setPlaceholder('Set ticket priority (staff)').addOptions({label:'Low',value:'LOW',emoji:'🟢'},{label:'Normal',value:'NORMAL',emoji:'🔵'},{label:'High',value:'HIGH',emoji:'🟠'},{label:'Urgent',value:'URGENT',emoji:'🔴'}))],allowedMentions:{users:[interaction.user.id]}});
   return interaction.reply({content:`Your private ticket is ready: ${channel}`,ephemeral:true});
 }
@@ -397,6 +398,12 @@ async function syncTeamChannelAccess(guild,team,userId,allow) {
   }
 }
 
+function ticketPriorityLabel(priority='NORMAL') { return ({LOW:'🟢 Low',NORMAL:'🔵 Normal',HIGH:'🟠 High',URGENT:'🔴 Urgent'})[priority]||'🔵 Normal'; }
+async function syncTicketChannelMeta(channel,ticket) {
+  if(!channel?.setTopic||!ticket) return;
+  const topic='SolaceCore Ticket | Status: '+(ticket.status||'OPEN')+' | Priority: '+ticketPriorityLabel(ticket.priority)+' | Category: '+clean(ticket.category||'General',80)+' | Claimed: '+(ticket.claimed_by?'Yes':'No');
+  await channel.setTopic(topic.slice(0,1024)).catch(error=>logError('sync ticket status/priority',error));
+}
 async function canManageTicket(i) {
   if(i.memberPermissions?.has(PermissionFlagsBits.ManageChannels)||i.memberPermissions?.has(PermissionFlagsBits.Administrator)) return true;
   const settings=await getSettings(i.guildId);
@@ -480,6 +487,7 @@ async function handleInteraction(i) {
     if(ticket.claimed_by&&ticket.claimed_by!==i.user.id) return i.reply({content:'This ticket is already claimed by <@'+ticket.claimed_by+'>.',ephemeral:true});
     const {error:updateError}=await supabase.from('discord_tickets').update({claimed_by:i.user.id}).eq('channel_id',i.channelId).eq('status','OPEN');
     if(updateError) throw updateError;
+    await syncTicketChannelMeta(i.channel,{...ticket,claimed_by:i.user.id});
     return i.reply({embeds:[embed('🙋 Ticket Claimed',i.user+' is now handling this ticket. <@'+ticket.opener_user_id+'>, staff have picked up your request.')],allowedMentions:{users:[ticket.opener_user_id]}});
   }
   if(i.isButton()&&i.customId==='solace_ticket_add_member') {
@@ -501,9 +509,13 @@ async function handleInteraction(i) {
   if(i.isStringSelectMenu()&&i.customId==='solace_ticket_priority') {
     if(!await canManageTicket(i)) return i.reply({content:'Only support staff can change priority.',ephemeral:true});
     const labels={LOW:'🟢 Low',NORMAL:'🔵 Normal',HIGH:'🟠 High',URGENT:'🔴 Urgent'};
+    const {data:ticket,error:readError}=await supabase.from('discord_tickets').select('*').eq('channel_id',i.channelId).eq('status','OPEN').maybeSingle();
+    if(readError) throw readError;
+    if(!ticket) return i.reply({content:'This ticket is no longer open.',ephemeral:true});
     const {error:updateError}=await supabase.from('discord_tickets').update({priority:i.values[0]}).eq('channel_id',i.channelId).eq('status','OPEN');
     if(updateError) throw updateError;
-    return i.reply({embeds:[embed('Ticket Priority', 'Priority set to **'+labels[i.values[0]]+'** by '+i.user+'.')]});
+    await syncTicketChannelMeta(i.channel,{...ticket,priority:i.values[0]});
+    return i.reply({embeds:[embed('Ticket Priority Updated', '**Status:** OPEN\\n**Priority:** '+labels[i.values[0]]+'\\n**Changed by:** '+i.user+'.')]});
   }
   if(i.isButton()&&i.customId==='solace_ticket_close') {
     const {data:ticket,error}=await supabase.from('discord_tickets').select('*').eq('channel_id',i.channelId).eq('status','OPEN').maybeSingle();
@@ -516,6 +528,24 @@ async function handleInteraction(i) {
     modal.addComponents(new ActionRowBuilder().addComponents(field));
     return i.showModal(modal);
   }
+  if(i.isButton()&&i.customId.startsWith('solace_ticket_delete_confirm_')) {
+    const ticketId=i.customId.slice('solace_ticket_delete_confirm_'.length);
+    const {data:ticket,error}=await supabase.from('discord_tickets').select('id,channel_id,opener_user_id,closed_by,status').eq('id',ticketId).eq('guild_id',i.guildId).maybeSingle();
+    if(error) throw error;
+    if(!ticket||ticket.status!=='CLOSED'||ticket.channel_id!==i.channelId) return i.reply({content:'This ticket is no longer eligible for deletion. It may have been reopened or already removed.',ephemeral:true});
+    if(i.user.id!==ticket.closed_by&&i.user.id!==ticket.opener_user_id&&!await canManageTicket(i)) return i.reply({content:'Only the person who closed this ticket, the ticket owner, or support staff can confirm deletion.',ephemeral:true});
+    await i.reply({content:'Deletion confirmed. The closed ticket channel is being removed; its database history and transcript are retained.',ephemeral:true});
+    await i.channel.delete('Ticket channel deletion explicitly confirmed by '+i.user.tag);
+    return;
+  }
+  if(i.isButton()&&i.customId.startsWith('solace_ticket_delete_keep_')) {
+    const ticketId=i.customId.slice('solace_ticket_delete_keep_'.length);
+    const {data:ticket,error}=await supabase.from('discord_tickets').select('id,channel_id,status,closed_by,opener_user_id').eq('id',ticketId).eq('guild_id',i.guildId).maybeSingle();
+    if(error) throw error;
+    if(!ticket||ticket.status!=='CLOSED'||ticket.channel_id!==i.channelId) return i.reply({content:'This ticket is no longer available.',ephemeral:true});
+    if(i.user.id!==ticket.closed_by&&i.user.id!==ticket.opener_user_id&&!await canManageTicket(i)) return i.reply({content:'Only the ticket owner, closer, or support staff can choose this option.',ephemeral:true});
+    return i.reply({content:'The ticket channel will be kept. Staff can still reopen it if needed.',ephemeral:true});
+  }
   if(i.isModalSubmit()&&i.customId==='solace_ticket_close_modal') {
     const {data:ticket,error}=await supabase.from('discord_tickets').select('*').eq('channel_id',i.channelId).eq('status','OPEN').maybeSingle();
     if(error) throw error;
@@ -525,6 +555,7 @@ async function handleInteraction(i) {
     const reason=clean(i.fields.getTextInputValue('reason')||'No reason provided',500);
     const {error:closeError}=await supabase.from('discord_tickets').update({status:'CLOSED',closed_by:i.user.id,closed_at:new Date().toISOString(),close_reason:reason}).eq('channel_id',i.channelId);
     if(closeError) throw closeError;
+    await syncTicketChannelMeta(i.channel,{...ticket,status:'CLOSED'});
     const settings=await getSettings(),logId=settings.ticketLogChannelId||env.DISCORD_TICKET_LOG_CHANNEL_ID;
     if(logId) {
       const log=await client.channels.fetch(logId).catch(()=>null);
