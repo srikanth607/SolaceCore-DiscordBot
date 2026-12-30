@@ -109,11 +109,12 @@ async function audit(interaction, action, target, reason, duration=null) {
     action,reason:clean(reason,1000),duration_seconds:duration
   }); if(error) logError('moderation audit',error);
 }
+const MODERATION_REVIEWER_ROLE_IDS=['1576974650695491716','1576974656840138863'];
 async function isModerationReviewer(interaction, settings) {
   const member=interaction.member;
   if(interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)||interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) return true;
   const roleIds=[...new Set([
-    ...Object.values(settings?.roles||{}).filter(Boolean),
+    ...MODERATION_REVIEWER_ROLE_IDS,
     ...(Array.isArray(settings?.moderationReviewerRoleIds)?settings.moderationReviewerRoleIds:[])
   ])];
   return Boolean(member?.roles?.cache?.some(role=>roleIds.includes(role.id)));
@@ -144,7 +145,8 @@ async function requestModerationCase(interaction, action, target, reason, durati
   if(!review?.isTextBased()||typeof review.send!=='function') return interaction.editReply({content:'The moderation review channel is not configured or is unavailable.'});
   const staffRoleIds=[...new Set([
     ...Object.values(settings.roles||{}).filter(Boolean),
-    ...(Array.isArray(settings.moderationReviewerRoleIds)?settings.moderationReviewerRoleIds:[])
+    ...STAFF_APPLICATION_REVIEWER_ROLE_IDS,
+    ...MODERATION_REVIEWER_ROLE_IDS
   ])].filter(id=>interaction.guild.roles.cache.has(id));
   const safeName=(target.username||target.id).toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,18)||target.id.slice(-6);
   const caseInsert=await supabase.from('discord_moderation_cases').insert({
@@ -182,7 +184,8 @@ async function requestModerationCase(interaction, action, target, reason, durati
       new ButtonBuilder().setCustomId('sc_mod_note_'+caseId).setLabel('Staff note').setEmoji('📝').setStyle(ButtonStyle.Secondary),
       new ButtonBuilder().setCustomId('sc_mod_evidence_'+caseId).setLabel('Add information').setEmoji('📎').setStyle(ButtonStyle.Secondary)
     );
-    await ticket.send({content:'<@'+target.id+'> <@'+interaction.user.id+'>',embeds:[embed('SolaceCore • Moderation Case',details,0xe0a13a)],components:[controls],allowedMentions:{users:[target.id,interaction.user.id]}});
+    const reviewerPings=MODERATION_REVIEWER_ROLE_IDS.map(id=>'<@&'+id+'>').join(' ');
+    await ticket.send({content:reviewerPings+' <@'+target.id+'> <@'+interaction.user.id+'>',embeds:[embed('SolaceCore • Moderation Case',details,0xe0a13a)],components:[controls],allowedMentions:{roles:MODERATION_REVIEWER_ROLE_IDS,users:[target.id,interaction.user.id]}});
     const reviewMessage=await review.send({embeds:[embed('🛡️ Moderation approval required',details+'\n\n**Private case ticket:** <#'+ticket.id+'>',0xe0a13a)],components:[controls],allowedMentions:{users:[target.id,interaction.user.id]}});
     const {error:messageUpdateError}=await supabase.from('discord_moderation_cases').update({review_message_id:reviewMessage.id,updated_at:new Date().toISOString()}).eq('id',caseId);
     if(messageUpdateError) throw messageUpdateError;
