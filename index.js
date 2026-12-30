@@ -473,15 +473,16 @@ async function ensureTicketPanel() {
 }
 
 async function createTicket(interaction, topic, category='general') {
+  await interaction.deferReply({ephemeral:true});
   const s=await getSettings();
   const parent='1587777792353771570';
   const ticketCategory=await interaction.guild.channels.fetch(parent).catch(()=>null);
   if(!ticketCategory||ticketCategory.type!==ChannelType.GuildCategory) {
-    return interaction.reply({content:'The configured ticket category is missing or is not a category. Please contact the server team.',ephemeral:true});
+    return interaction.editReply({content:'The configured ticket category is missing or is not a category. Please contact the server team.',ephemeral:true});
   }
   if(s.ticketCategoryId!==parent) { s.ticketCategoryId=parent; await saveSettings(s,client.user.id,interaction.guildId); }
   const existing=await supabase.from('discord_tickets').select('channel_id').eq('guild_id',interaction.guildId).eq('opener_user_id',interaction.user.id).eq('status','OPEN').maybeSingle();
-  if(existing.data?.channel_id) return interaction.reply({content:`You already have an open ticket: <#${existing.data.channel_id}>`,ephemeral:true});
+  if(existing.data?.channel_id) return interaction.editReply({content:`You already have an open ticket: <#${existing.data.channel_id}>`,ephemeral:true});
   const channel=await interaction.guild.channels.create({
     name:`ticket-${interaction.user.username.toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,18)||'member'}`,
     type:ChannelType.GuildText,parent,
@@ -520,7 +521,7 @@ async function createTicket(interaction, topic, category='general') {
     components:[ticketControls,priorityMenu,closeControls],
     allowedMentions:{users:[interaction.user.id]}
   });
-  return interaction.reply({content:`Your private ticket is ready: ${channel}`,ephemeral:true});
+  return interaction.editReply({content:`Your private ticket is ready: ${channel}`,ephemeral:true});
 }
 
 async function eventTeamForGuild(teamId,gid) {
@@ -573,7 +574,7 @@ Your application goes to the private staff review channel. Shortlisted applicant
       ['staff_experience','Motivation, strengths & experience','Why SolaceCore? What strengths would you bring? Include relevant experience, or say if you are new.',TextInputStyle.Paragraph,900,60],
       ['staff_scenario','Moderation scenario','A friend breaks a rule and argues when corrected. What steps would you take, how would you stay fair, and when would you ask a senior staff member for help?',TextInputStyle.Paragraph,900,80]
     ];
-    modal.addComponents(...fields.map(([id,label,placeholder,style,max,min])=>new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId(id).setLabel(label).setPlaceholder(placeholder).setStyle(style).setMinLength(min).setMaxLength(max).setRequired(true))));
+    modal.addComponents(...fields.map(([id,label,placeholder,style,max,min])=>new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId(id).setLabel(label).setPlaceholder(placeholder.slice(0,100)).setStyle(style).setMinLength(min).setMaxLength(max).setRequired(true))));
     return i.showModal(modal);
   }
   if(i.isButton()&&i.customId.startsWith('sc_staff_review_')) {
