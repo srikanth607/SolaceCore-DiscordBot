@@ -65,7 +65,8 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
         console.log('[SolaceCore Advanced] Commands reconciled without bulk overwrite; '+updated+' updated, '+missing.length+' new command(s) awaiting Discord command-create quota reset.');
         // Keep one persistent public partner application panel in the configured channel.
         try {
-          const partnerPanelChannelId='1577664856625127434';
+          // Applications live in the dedicated partner panel; accepted features use partnerChannelId.
+          const partnerPanelChannelId='1587778115990458440';
           const channel=await client.channels.fetch(partnerPanelChannelId).catch(()=>null);
           if(!channel||!channel.isTextBased()) throw new Error('Configured public partner panel channel is missing or is not a text channel.');
           const panel=card('SolaceCore Partner Programme',`**Grow together. Build stronger communities.**
@@ -91,14 +92,7 @@ Want your Discord community to become an official SolaceCore partner? Submit an 
           if(existing) await existing.edit({embeds:[panel],components:[row],allowedMentions:{parse:[]}});
           else await channel.send({embeds:[panel],components:[row],allowedMentions:{parse:[]}});
           for(const duplicate of matches) await duplicate.delete().catch(()=>{});
-          const legacyChannel=await client.channels.fetch('1587778115990458440').catch(()=>null);
-          if(legacyChannel?.isTextBased()&&legacyChannel.id!==partnerPanelChannelId) {
-            const oldMessages=await legacyChannel.messages.fetch({limit:50}).catch(()=>null);
-            for(const old of oldMessages?.values?.()||[]) {
-              if(old.author.id===client.user.id&&old.embeds.some(e=>e.footer?.text?.includes('solacecore-partner-panel-v1'))) await old.delete().catch(()=>{});
-            }
-          }
-          console.log('[SolaceCore Advanced] Public partner application panel synced in '+channel.name+' ('+partnerPanelChannelId+'); old panel duplicates cleaned.');
+          console.log('[SolaceCore Advanced] Partner application panel synced in '+channel.name+' ('+partnerPanelChannelId+'). Accepted partnership features are routed separately via partnerChannelId.');
         } catch(e) { logError('partner application panel sync',e); }
       } catch(e){logError('advanced command registration',e);}
     };
