@@ -796,7 +796,22 @@ async function handleInteraction(i) {
       const channel=i.options.getChannel('channel');
       const reviewChannel=i.options.getChannel('review_channel');
       if(reviewChannel){const current=await getSettings(i.guildId);const next={...current,staffApplicationsChannelId:reviewChannel.id};const {error:saveError}=await supabase.from('discord_guild_settings').upsert({guild_id:i.guildId,settings:next,updated_by:i.user.id,updated_at:new Date().toISOString()},{onConflict:'guild_id'});if(saveError)throw saveError;}
-      const panel=embed('SolaceCore Staff Applications','**Help build the SolaceCore community.**\\n\\nWe are looking for reliable, respectful and active team members. Apply using the button below.\\n\\n**Application questions**\\n• Minecraft username and preferred staff role\\n• Your availability and timezone\\n• Previous experience (if any)\\n• How you would handle a difficult moderation situation\\n\\n**What happens next?**\\n1. Your application is sent privately.\\n2. Staff review your answers.\\n3. Shortlisted applicants may be invited to an interview.\\n\\nPlease answer honestly. Experience is helpful, but maturity, fairness and communication matter most.');
+      const panel=embed('SolaceCore Staff Applications',`**Help build the SolaceCore community.**
+
+We are looking for reliable, respectful and active team members. Apply using the button below.
+
+**Application questions**
+• Minecraft username and preferred staff role
+• Your availability and timezone
+• Previous experience (if any)
+• How you would handle a difficult moderation situation
+
+**What happens next?**
+1. Your application is sent privately.
+2. Staff review your answers.
+3. Shortlisted applicants may be invited to an interview.
+
+Please answer honestly. Experience is helpful, but maturity, fairness and communication matter most.`);
       const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sc_staff_apply_open').setLabel('Apply for Staff').setStyle(ButtonStyle.Primary).setEmoji('🛡️'));
       const msg=await channel.send({embeds:[panel],components:[row],allowedMentions:{parse:[]}});
       return i.reply({content:'Staff application panel posted in '+channel+'.'+(reviewChannel?' Private application notifications will go to '+reviewChannel+'.':' Configure a private review channel by rerunning this command with review_channel.') ,ephemeral:true});
