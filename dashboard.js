@@ -1,5 +1,4 @@
 import { randomBytes, createHash } from 'node:crypto';
-import { spawn } from 'node:child_process';
 import express from 'express';
 import session from 'express-session';
 import helmet from 'helmet';
@@ -227,40 +226,3 @@ processEventMirror().catch(error=>console.error('[Discord event mirror] initial 
 setInterval(()=>processEventMirror().catch(error=>console.error('[Discord event mirror] sync failed:',error.message)),15000);
 removeLegacyEventTeamsCommand();
 
-
-// Run the Discord Gateway bot alongside the dashboard in this same Render service.
-// This avoids a separately billed background-worker service.
-let botProcess=null;
-let botRestartTimer=null;
-let shuttingDown=false;
-function startGatewayBot(){
- if(shuttingDown||!botToken||!guildId||!supabaseUrl||!supabaseKey){
-  console.warn('[SolaceCore Discord] Gateway bot not started: required Discord/Supabase settings are missing.');
-  return;
- }
- botProcess=spawn(process.execPath,['index.js'],{cwd:process.cwd(),env,stdio:'inherit'});
- botProcess.on('error',error=>console.error('[SolaceCore Discord] Gateway process error:',error.message));
- botProcess.on('exit',(code,signal)=>{
-  botProcess=null;
-  if(shuttingDown)return;
-  console.error('[SolaceCore Discord] Gateway process exited (code='+code+', signal='+signal+'); restarting in 5 seconds.');
-  botRestartTimer=setTimeout(startGatewayBot,5000);
- });
- console.log('[SolaceCore Discord] Started Discord Gateway bot process.');
-}
-startGatewayBot();
-async function stopGatewayBot(){
- shuttingDown=true;
- if(botRestartTimer)clearTimeout(botRestartTimer);
- if(botProcess){
-  const child=botProcess;
-  botProcess=null;
-  child.kill('SIGTERM');
-  await new Promise(resolve=>{
-   const timeout=setTimeout(()=>{try{child.kill('SIGKILL');}catch{}resolve();},8000);
-   child.once('exit',()=>{clearTimeout(timeout);resolve();});
-  });
- }
-}
-process.once('SIGTERM',()=>stopGatewayBot().finally(()=>process.exit(0)));
-process.once('SIGINT',()=>stopGatewayBot().finally(()=>process.exit(0)));
