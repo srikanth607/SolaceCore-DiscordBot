@@ -50,7 +50,7 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
         console.log('[SolaceCore Advanced] Advanced commands registered without replacing existing commands.');
       } catch(e){logError('advanced command registration',e);}
     };
-    const timer=setTimeout(register,5000);timer.unref?.();
+    const timer=setTimeout(register,15000);timer.unref?.();
   });
 
   async function finishGiveaways(){
