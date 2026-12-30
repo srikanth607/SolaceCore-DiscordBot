@@ -181,16 +181,23 @@ app.post('/api/announce',requireStaff,async(req,res)=>{try{const channel=safe(re
 app.post('/api/moderation',requireStaff,async(req,res)=>{try{const user=safe(req.body.user_id,24),action=safe(req.body.action,12),reason=safe(req.body.reason,400)||'SolaceCore staff action';if(!/^\d{15,22}$/.test(user))throw new Error('Enter a valid Discord user ID.');if(action==='timeout'){const mins=Math.max(1,Math.min(40320,Number(req.body.minutes)||10));await discord('/guilds/'+guildId+'/members/'+user,{method:'PATCH',body:JSON.stringify({communication_disabled_until:new Date(Date.now()+mins*60000).toISOString()}),headers:{'X-Audit-Log-Reason':encodeURIComponent(reason)}});}else if(action==='kick'){await discord('/guilds/'+guildId+'/members/'+user,{method:'DELETE',headers:{'X-Audit-Log-Reason':encodeURIComponent(reason)}});}else if(action==='ban'){await discord('/guilds/'+guildId+'/bans/'+user,{method:'PUT',body:JSON.stringify({delete_message_seconds:0}),headers:{'X-Audit-Log-Reason':encodeURIComponent(reason)}});}else throw new Error('Unsupported moderation action.');await supabase.from('discord_moderation_logs').insert({guild_id:guildId,target_user_id:user,moderator_user_id:req.session.staff.id,moderator_tag:req.session.staff.username,action:action.toUpperCase(),reason,duration_seconds:action==='timeout'?Math.max(1,Math.min(40320,Number(req.body.minutes)||10))*60:null});await supabase.from('discord_dashboard_audit').insert({guild_id:guildId,actor_user_id:req.session.staff.id,action:'MOD_'+action.toUpperCase(),target_type:'discord_user',target_id:user,details:{reason}});res.json({ok:true});}catch(e){res.status(400).json({error:safe(e.message)});}});
 
 app.get('/api/operations',requireStaff,async(req,res)=>{try{
- const [tickets,suggestions,polls,cases,feedback]=await Promise.all([
+ const [tickets,suggestions,polls,cases,feedback,giveaways]=await Promise.all([
   supabase.from('discord_tickets').select('id,status,priority,claimed_by,created_at,closed_at').eq('guild_id',guildId).order('created_at',{ascending:false}).limit(500),
   supabase.from('discord_suggestions').select('id,discord_user_id,idea,status,created_at').eq('guild_id',guildId).order('created_at',{ascending:false}).limit(40),
   supabase.from('discord_polls').select('id,question,status,ends_at').eq('guild_id',guildId).order('created_at',{ascending:false}).limit(20),
   supabase.from('discord_member_case_notes').select('id,discord_user_id,author_user_id,note,created_at').eq('guild_id',guildId).order('created_at',{ascending:false}).limit(30),
-  supabase.from('discord_ticket_feedback').select('rating').eq('guild_id',guildId).limit(500)
+  supabase.from('discord_ticket_feedback').select('rating').eq('guild_id',guildId).limit(500),\n  supabase.from('discord_giveaways').select('id,prize,winner_count,ends_at,status,created_at').eq('guild_id',guildId).order('created_at',{ascending:false}).limit(30)
  ]);
  const all=[tickets,suggestions,polls,cases,feedback];
- res.json({tickets:tickets.data||[],suggestions:suggestions.data||[],polls:polls.data||[],caseNotes:cases.data||[],feedback:feedback.data||[],warnings:all.filter(x=>x.error).map(x=>x.error.message)});
+ res.json({tickets:tickets.data||[],suggestions:suggestions.data||[],polls:polls.data||[],caseNotes:cases.data||[],feedback:feedback.data||[],giveaways:giveaways.data||[],warnings:[...all,giveaways].filter(x=>x.error).map(x=>x.error.message)});
 }catch(e){res.status(500).json({error:safe(e.message)});}});
+app.post('/api/giveaway-end',requireStaff,async(req,res)=>{try{
+ const id=safe(req.body.id,40);
+ if(!/^[0-9a-f-]{36}$/i.test(id))throw new Error('Invalid giveaway ID.');
+ const {data,error}=await supabase.from('discord_giveaways').update({ends_at:new Date().toISOString()}).eq('id',id).eq('guild_id',guildId).eq('status','OPEN').select('id').maybeSingle();
+ if(error)throw error;if(!data)throw new Error('Giveaway is already closed or was not found.');
+ res.json({ok:true});
+}catch(e){res.status(400).json({error:safe(e.message)});}});
 app.post('/api/suggestion-review',requireStaff,async(req,res)=>{try{
  const id=safe(req.body.id,40),decision=safe(req.body.decision,12).toUpperCase();
  if(!/^[0-9a-f-]{36}$/i.test(id)||!['APPROVED','DECLINED'].includes(decision))throw new Error('Invalid suggestion review.');
