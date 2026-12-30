@@ -24,7 +24,7 @@ const client = new Client({
 });
 const clean = (v, n=1000) => String(v ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0,n);
 const embed = (title, description, color=0x67d5ff) => {
-  const words=String(title||'').toLowerCase().replace(/[^a-z0-9 ]/g,' ').split(/\\s+/).filter(Boolean);
+  const words=String(title||'').toLowerCase().replace(/[^a-z0-9 ]/g,' ').split(/\s+/).filter(Boolean);
   const mark=solaceEmojiText(words,words.join('').length%40,'✨');
   const footer=solaceEmojiText(['solace','community','brand'],39,'❄️');
   return new EmbedBuilder().setColor(color).setTitle((mark?mark+' ':'')+title).setDescription(description).setFooter({text:(footer?footer+' ':'')+'SolaceCore • One Community. One Experience.'}).setTimestamp();
