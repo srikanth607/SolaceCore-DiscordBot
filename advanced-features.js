@@ -16,12 +16,19 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
     new SlashCommandBuilder().setName('ticket-report').setDescription('View support ticket workload and response overview')
   ].map(x=>x.toJSON());
 
-  client.once('clientReady',async()=>{
-    try {
-      const rest=new REST({version:'10'}).setToken(token);
-      await rest.put(Routes.applicationGuildCommands(client.user.id,guildId),{body:commands});
-      console.log('[SolaceCore Advanced] Advanced commands registered.');
-    } catch(e){logError('advanced command registration',e);}
+  client.once('clientReady',()=>{
+    const register=async()=>{
+      try {
+        const rest=new REST({version:'10'}).setToken(token);
+        const route=Routes.applicationGuildCommands(client.user.id,guildId);
+        const current=await rest.get(route);
+        const advancedNames=new Set(commands.map(x=>x.name));
+        const merged=[...(current||[]).filter(x=>!advancedNames.has(x.name)),...commands];
+        await rest.put(route,{body:merged});
+        console.log('[SolaceCore Advanced] Advanced commands registered without replacing existing commands.');
+      } catch(e){logError('advanced command registration',e);}
+    };
+    const timer=setTimeout(register,5000);timer.unref?.();
   });
 
   async function finishGiveaways(){
