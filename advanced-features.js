@@ -5,7 +5,7 @@ import {
 
 const safe=(v,n=1000)=>String(v??'').replace(/[\u0000-\u001f]/g,' ').trim().slice(0,n);
 const card=(title,description,color=0x67d5ff)=>new EmbedBuilder().setColor(color).setTitle(title).setDescription(description).setFooter({text:'SolaceCore • One Community. One Experience.'}).setTimestamp();
-async function staff(i){
+async function staff(i,supabase,guildId){
   if(i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)||i.memberPermissions?.has(PermissionFlagsBits.ModerateMembers)||i.memberPermissions?.has(PermissionFlagsBits.Administrator))return true;
   const {data,error}=await supabase.from('discord_guild_settings').select('settings').eq('guild_id',guildId).maybeSingle();
   if(error)throw error;
@@ -23,7 +23,10 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
     new SlashCommandBuilder().setName('ticket-reopen').setDescription('Reopen a previously closed support ticket').addChannelOption(o=>o.setName('channel').setDescription('Closed ticket channel').addChannelTypes(ChannelType.GuildText).setRequired(true)),
     new SlashCommandBuilder().setName('case-history').setDescription('View private staff notes for a member').addUserOption(o=>o.setName('member').setDescription('Member').setRequired(true)),
     new SlashCommandBuilder().setName('staff-performance').setDescription('View recent ticket workload by assigned staff member'),
-    new SlashCommandBuilder().setName('ticket-report').setDescription('View support ticket workload and response overview')
+    new SlashCommandBuilder().setName('ticket-report').setDescription('View support ticket workload and response overview'),
+    new SlashCommandBuilder().setName('giveaway-create').setDescription('Create a community giveaway').addStringOption(o=>o.setName('prize').setDescription('What members can win').setMaxLength(180).setRequired(true)).addIntegerOption(o=>o.setName('hours').setDescription('Duration in hours (1–168)').setMinValue(1).setMaxValue(168).setRequired(true)).addIntegerOption(o=>o.setName('winners').setDescription('Number of winners (1–10)').setMinValue(1).setMaxValue(10).setRequired(false)),
+    new SlashCommandBuilder().setName('giveaway-end').setDescription('End a giveaway early').addStringOption(o=>o.setName('giveaway_id').setDescription('Giveaway ID shown in the giveaway post').setRequired(true)),
+    new SlashCommandBuilder().setName('community-welcome').setDescription('Configure welcome and farewell messages').addChannelOption(o=>o.setName('channel').setDescription('Welcome/farewell channel').addChannelTypes(ChannelType.GuildText).setRequired(true)).addStringOption(o=>o.setName('welcome').setDescription('Welcome message; use {user}, {server}, {count}').setMaxLength(800).setRequired(true)).addStringOption(o=>o.setName('farewell').setDescription('Farewell message; use {user}, {server}, {count}').setMaxLength(800).setRequired(true))
   ].map(x=>x.toJSON());
 
   client.once('clientReady',()=>{
@@ -41,6 +44,39 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
     const timer=setTimeout(register,5000);timer.unref?.();
   });
 
+  async function finishGiveaways(){
+    const {data:due,error}=await supabase.from('discord_giveaways').select('*').eq('guild_id',guildId).eq('status','OPEN').lte('ends_at',new Date().toISOString()).limit(10);
+    if(error)throw error;
+    for(const g of due||[]){
+      const {data:entries,error:entryError}=await supabase.from('discord_giveaway_entries').select('discord_user_id').eq('giveaway_id',g.id);
+      if(entryError)throw entryError;
+      const pool=[...new Set((entries||[]).map(x=>x.discord_user_id))];
+      const winners=[];
+      while(pool.length&&winners.length<Math.min(g.winner_count||1,pool.length)){
+        const index=Math.floor(Math.random()*pool.length);
+        winners.push(pool.splice(index,1)[0]);
+      }
+      const {error:updateError}=await supabase.from('discord_giveaways').update({status:'ENDED',winners,ended_at:new Date().toISOString()}).eq('id',g.id).eq('status','OPEN');
+      if(updateError)throw updateError;
+      const channel=await client.channels.fetch(g.channel_id).catch(()=>null);
+      if(channel?.isTextBased()&&g.message_id){
+        const msg=await channel.messages.fetch(g.message_id).catch(()=>null);
+        if(msg)await msg.edit({embeds:[card('🎉 Giveaway ended: '+safe(g.prize,180),winners.length?'**Winner(s):** '+winners.map(id=>'<@'+id+'>').join(', ')+'\\n\n**Entries:** '+(entries||[]).length:'No valid entries were received.\\n\n**Entries:** 0')],components:[]});
+      }
+      if(channel?.isTextBased()&&winners.length)await channel.send({content:'🎉 Congratulations '+winners.map(id=>'<@'+id+'>').join(', ')+'! You won **'+safe(g.prize,180)+'**.',allowedMentions:{users:winners}});
+    }
+  }
+  async function renderCommunityMessage(template,member){
+    const settingsResult=await supabase.from('discord_guild_settings').select('settings').eq('guild_id',guildId).maybeSingle();
+    if(settingsResult.error)throw settingsResult.error;
+    const settings=settingsResult.data?.settings||{};
+    const config=settings.communityWelcome||{};
+    if(!config.channelId)return;
+    const channel=await client.channels.fetch(config.channelId).catch(()=>null);
+    if(!channel?.isTextBased())return;
+    const text=safe(template,800).replaceAll('{user}',member.toString()).replaceAll('{server}',safe(member.guild.name,100)).replaceAll('{count}',String(member.guild.memberCount));
+    await channel.send({content:text,allowedMentions:{users:[member.id]}});
+  }
   async function finishPolls(){
     const {data:due,error}=await supabase.from('discord_polls').select('*').eq('guild_id',guildId).eq('status','OPEN').lte('ends_at',new Date().toISOString()).limit(10);
     if(error)throw error;
@@ -76,12 +112,42 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
       if(updateError)throw updateError;
     }
   }
-  const pollTimer=setInterval(()=>finishPolls().catch(e=>logError('poll scheduler',e)),30000);pollTimer.unref?.();
+  const pollTimer=setInterval(()=>finishPolls().catch(e=>logError('poll scheduler',e)),30000);pollTimer.unref?.();\n  const giveawayTimer=setInterval(()=>finishGiveaways().catch(e=>logError('giveaway scheduler',e)),30000);giveawayTimer.unref?.();
   const ticketReminderTimer=setInterval(()=>remindInactiveTickets().catch(e=>logError('ticket inactivity reminders',e)),15*60*1000);ticketReminderTimer.unref?.();
 
   async function handle(i){
     if(!i.inGuild()||i.guildId!==guildId)return false;
     if(i.isChatInputCommand()){
+      if(i.commandName==='giveaway-create'){
+        if(!await staff(i,supabase,guildId))return i.reply({content:'Staff permission is required to create giveaways.',ephemeral:true});
+        const prize=safe(i.options.getString('prize'),180),hours=i.options.getInteger('hours'),winnerCount=i.options.getInteger('winners')||1;
+        const ends=new Date(Date.now()+hours*3600000).toISOString();
+        const {data:g,error}=await supabase.from('discord_giveaways').insert({guild_id:guildId,channel_id:i.channelId,creator_user_id:i.user.id,prize,winner_count:winnerCount,ends_at:ends,status:'OPEN'}).select('id').single();
+        if(error)throw error;
+        const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sc_giveaway_'+g.id).setLabel('Enter giveaway').setEmoji('🎉').setStyle(ButtonStyle.Success));
+        const msg=await i.channel.send({embeds:[card('🎉 SolaceCore Giveaway', '**Prize:** '+prize+'\\n**Winners:** '+winnerCount+'\\n**Ends:** <t:'+Math.floor(new Date(ends).getTime()/1000)+':R>\\n\\nPress the button below to enter. One entry per member.')],components:[row]});
+        await supabase.from('discord_giveaways').update({message_id:msg.id}).eq('id',g.id);
+        return i.reply({content:'Giveaway published. ID: `'+g.id+'`',ephemeral:true});
+      }
+      if(i.commandName==='giveaway-end'){
+        if(!await staff(i,supabase,guildId))return i.reply({content:'Staff permission is required.',ephemeral:true});
+        const id=safe(i.options.getString('giveaway_id'),40);
+        const {data:g,error}=await supabase.from('discord_giveaways').update({ends_at:new Date().toISOString()}).eq('id',id).eq('guild_id',guildId).eq('status','OPEN').select('id').maybeSingle();
+        if(error)throw error;if(!g)return i.reply({content:'No open giveaway found with that ID.',ephemeral:true});
+        await finishGiveaways();
+        return i.reply({content:'Giveaway ended and winners selected.',ephemeral:true});
+      }
+      if(i.commandName==='community-welcome'){
+        if(!await staff(i,supabase,guildId))return i.reply({content:'Staff permission is required.',ephemeral:true});
+        const channel=i.options.getChannel('channel');
+        const welcome=safe(i.options.getString('welcome'),800),farewell=safe(i.options.getString('farewell'),800);
+        const {data:row,error}=await supabase.from('discord_guild_settings').select('settings').eq('guild_id',guildId).maybeSingle();
+        if(error)throw error;
+        const settings={...(row?.settings||{}),communityWelcome:{channelId:channel.id,welcome,farewell}};
+        const {error:saveError}=await supabase.from('discord_guild_settings').upsert({guild_id:guildId,settings,updated_by:i.user.id,updated_at:new Date().toISOString()},{onConflict:'guild_id'});
+        if(saveError)throw saveError;
+        return i.reply({content:'Welcome and farewell messages saved for '+channel+'. Use {user}, {server}, and {count} in either message.',ephemeral:true});
+      }
       if(i.commandName==='poll-create'){
         const question=safe(i.options.getString('question'),200),a=safe(i.options.getString('option_one'),80),b=safe(i.options.getString('option_two'),80),hours=i.options.getInteger('hours')||24;
         const ends=new Date(Date.now()+hours*3600000).toISOString();
@@ -107,14 +173,14 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
         return i.reply({content:'Your suggestion has been sent for staff review.',ephemeral:true});
       }
       if(i.commandName==='case-note'){
-        if(!await staff(i))return i.reply({content:'Staff permission is required.',ephemeral:true});
+        if(!await staff(i,supabase,guildId))return i.reply({content:'Staff permission is required.',ephemeral:true});
         const member=i.options.getUser('member'),note=safe(i.options.getString('note'),1200);
         const {error}=await supabase.from('discord_member_case_notes').insert({guild_id:guildId,discord_user_id:member.id,author_user_id:i.user.id,note});
         if(error)throw error;
         return i.reply({content:'Private case note saved for '+member.tag+'.',ephemeral:true});
       }
       if(i.commandName==='ticket-note'){
-        if(!await staff(i))return i.reply({content:'Staff permission is required.',ephemeral:true});
+        if(!await staff(i,supabase,guildId))return i.reply({content:'Staff permission is required.',ephemeral:true});
         const {data:t,error}=await supabase.from('discord_tickets').select('id').eq('guild_id',guildId).eq('channel_id',i.channelId).eq('status','OPEN').maybeSingle();
         if(error)throw error;if(!t)return i.reply({content:'Use this command inside an open SolaceCore ticket.',ephemeral:true});
         const note=safe(i.options.getString('note'),1200);
@@ -123,7 +189,7 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
         return i.reply({content:'Private internal note saved. It is not visible to the ticket opener.',ephemeral:true});
       }
       if(i.commandName==='ticket-handover'){
-        if(!await staff(i))return i.reply({content:'Staff permission is required.',ephemeral:true});
+        if(!await staff(i,supabase,guildId))return i.reply({content:'Staff permission is required.',ephemeral:true});
         const target=i.options.getUser('member');
         const targetMember=await i.guild.members.fetch(target.id).catch(()=>null);
         const {data:gs}=await supabase.from('discord_guild_settings').select('settings').eq('guild_id',guildId).maybeSingle();
@@ -139,7 +205,7 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
         return i.reply({content:'Ticket handed over to '+target.tag+'.',ephemeral:true});
       }
       if(i.commandName==='ticket-reopen'){
-        if(!await staff(i))return i.reply({content:'Staff permission is required.',ephemeral:true});
+        if(!await staff(i,supabase,guildId))return i.reply({content:'Staff permission is required.',ephemeral:true});
         const channel=i.options.getChannel('channel');
         const {data:t,error}=await supabase.from('discord_tickets').select('id,opener_user_id,category').eq('guild_id',guildId).eq('channel_id',channel.id).eq('status','CLOSED').maybeSingle();
         if(error)throw error;if(!t)return i.reply({content:'No closed SolaceCore ticket was found for that channel.',ephemeral:true});
@@ -151,7 +217,7 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
         return i.reply({content:'Ticket reopened: '+channel,ephemeral:true});
       }
       if(i.commandName==='case-history'){
-        if(!await staff(i))return i.reply({content:'Staff permission is required.',ephemeral:true});
+        if(!await staff(i,supabase,guildId))return i.reply({content:'Staff permission is required.',ephemeral:true});
         const member=i.options.getUser('member');
         const {data:notes,error}=await supabase.from('discord_member_case_notes').select('author_user_id,note,created_at').eq('guild_id',guildId).eq('discord_user_id',member.id).order('created_at',{ascending:false}).limit(10);
         if(error)throw error;
@@ -159,7 +225,7 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
         return i.reply({content:body.slice(0,1900),ephemeral:true});
       }
       if(i.commandName==='staff-performance'){
-        if(!await staff(i))return i.reply({content:'Staff permission is required.',ephemeral:true});
+        if(!await staff(i,supabase,guildId))return i.reply({content:'Staff permission is required.',ephemeral:true});
         const since=new Date(Date.now()-30*24*60*60*1000).toISOString();
         const {data:rows,error}=await supabase.from('discord_tickets').select('claimed_by,status,created_at,closed_at').eq('guild_id',guildId).not('claimed_by','is',null).gte('created_at',since).limit(1000);
         if(error)throw error;
@@ -172,7 +238,7 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
         return i.reply({ephemeral:true,embeds:[card('👥 Staff ticket workload • 30 days',body)]});
       }
       if(i.commandName==='ticket-report'){
-        if(!await staff(i))return i.reply({content:'Staff permission is required.',ephemeral:true});
+        if(!await staff(i,supabase,guildId))return i.reply({content:'Staff permission is required.',ephemeral:true});
         const {data,error}=await supabase.from('discord_tickets').select('status,priority,created_at,closed_at,claimed_by').eq('guild_id',guildId).order('created_at',{ascending:false}).limit(500);
         if(error)throw error;
         const {data:ratings,error:ratingError}=await supabase.from('discord_ticket_feedback').select('rating').eq('guild_id',guildId).limit(500);
@@ -195,6 +261,15 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
       await i.message.edit({components:[]}).catch(()=>{});
       return i.reply({content:'Thank you. Your support rating has been saved.',ephemeral:true});
     }
+    if(i.isButton()&&i.customId.startsWith('sc_giveaway_')){
+      const id=i.customId.slice('sc_giveaway_'.length);
+      const {data:g,error}=await supabase.from('discord_giveaways').select('id,status,ends_at').eq('id',id).eq('guild_id',guildId).maybeSingle();
+      if(error)throw error;
+      if(!g||g.status!=='OPEN'||new Date(g.ends_at)<=new Date())return i.reply({content:'This giveaway has ended.',ephemeral:true});
+      const {error:entryError}=await supabase.from('discord_giveaway_entries').upsert({giveaway_id:id,discord_user_id:i.user.id},{onConflict:'giveaway_id,discord_user_id'});
+      if(entryError)throw entryError;
+      return i.reply({content:'You are entered in the giveaway. Good luck!',ephemeral:true});
+    }
     if(i.isButton()&&i.customId.startsWith('sc_poll_')){
       const [, , id,choice]=i.customId.split('_');
       const {data:p,error}=await supabase.from('discord_polls').select('id,status,ends_at,options').eq('id',id).maybeSingle();
@@ -205,7 +280,7 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
       return i.reply({content:'Vote saved for **'+safe(p.options[Number(choice)],80)+'**. You can change it while the poll is open.',ephemeral:true});
     }
     if(i.isButton()&&i.customId.startsWith('sc_suggest_')){
-      if(!await staff(i))return i.reply({content:'Only staff can review suggestions.',ephemeral:true});
+      if(!await staff(i,supabase,guildId))return i.reply({content:'Only staff can review suggestions.',ephemeral:true});
       const [, ,decision,id]=i.customId.split('_');
       const status=decision==='approve'?'APPROVED':'DECLINED';
       const {data:s,error}=await supabase.from('discord_suggestions').update({status,reviewed_by:i.user.id,reviewed_at:new Date().toISOString()}).eq('id',id).eq('guild_id',guildId).eq('status','PENDING').select('idea,discord_user_id').maybeSingle();
@@ -218,6 +293,22 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
     }
     return false;
   }
+  client.on('guildMemberAdd',member=>{
+    if(member.guild.id!==guildId)return;
+    supabase.from('discord_guild_settings').select('settings').eq('guild_id',guildId).maybeSingle().then(({data,error})=>{
+      if(error)throw error;
+      const cfg=data?.settings?.communityWelcome;
+      if(cfg?.welcome)return renderCommunityMessage(cfg.welcome,member);
+    }).catch(e=>logError('welcome message',e));
+  });
+  client.on('guildMemberRemove',member=>{
+    if(member.guild.id!==guildId)return;
+    supabase.from('discord_guild_settings').select('settings').eq('guild_id',guildId).maybeSingle().then(({data,error})=>{
+      if(error)throw error;
+      const cfg=data?.settings?.communityWelcome;
+      if(cfg?.farewell)return renderCommunityMessage(cfg.farewell,member);
+    }).catch(e=>logError('farewell message',e));
+  });
   client.on('interactionCreate',i=>{handle(i).catch(e=>{logError('advanced interaction',e);if(i.isRepliable()&&!i.replied&&!i.deferred)i.reply({content:'That feature could not be completed. Please try again later.',ephemeral:true}).catch(()=>{});});});
   return {finishPolls};
 }
