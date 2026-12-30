@@ -410,7 +410,7 @@ async function handleInteraction(i) {
     return i.reply({embeds:[embed('🙋 Ticket Claimed',i.user+' is now handling this ticket.')]});
   }
   if(i.isButton()&&i.customId==='solace_ticket_add_member') {
-    if(!i.memberPermissions?.has(PermissionFlagsBits.ManageChannels)) return i.reply({content:'Only support staff can add another member.',ephemeral:true});
+    if(!await canManageTicket(i)) return i.reply({content:'Only support staff can add another member.',ephemeral:true});
     const modal=new ModalBuilder().setCustomId('solace_ticket_add_modal').setTitle('Add member to ticket');
     const field=new TextInputBuilder().setCustomId('member_id').setLabel('Discord user ID or @mention').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(30);
     modal.addComponents(new ActionRowBuilder().addComponents(field));
