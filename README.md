@@ -44,3 +44,25 @@ These migrations are **not applied automatically** by the bot or by Render. The 
 ## Deployment status
 
 The Render Blueprint in this repository describes a dedicated Background Worker. Render rejected its initial plan because the workspace requires payment information for that service type. No worker has been provisioned and no bot token or Supabase secret is stored in this repository. The existing SolaceCore website service is separate and is not changed by this repo.
+
+## Discord Control dashboard
+
+A separate staff dashboard is served by the `solacecore-discord-control` Render web service from this repository. It does not replace or embed the Minecraft website's staff panel. The SolaceCore website links to it.
+
+Dashboard URL: https://solacecore-discord-control.onrender.com
+
+### Required Render environment
+
+Set these on the `solacecore-discord-control` web service (never commit their values):
+
+- `DISCORD_CLIENT_ID` — Discord application ID (already set).
+- `DISCORD_CLIENT_SECRET` — OAuth2 client secret from the Discord application.
+- `DISCORD_REDIRECT_URI` — `https://solacecore-discord-control.onrender.com/auth/callback` (already set).
+- `DISCORD_GUILD_ID` — SolaceCore Discord server ID.
+- `DISCORD_BOT_TOKEN` — the bot token.
+- `SUPABASE_URL` and `SUPABASE_SECRET_KEY` — the existing SolaceCore Supabase project and service-role secret.
+- `DASHBOARD_SESSION_SECRET` — generated and set on the Render service.
+
+In the Discord Developer Portal, add the exact redirect URI above to OAuth2 Redirects. Sign-in is limited to members of the configured guild with Administrator, Manage Server, or Manage Roles permission. Keep all secrets in Render environment settings, not GitHub.
+
+The dashboard includes event/team toggles, staff application and ticket visibility, Discord announcements, and Discord moderation actions with audit logging. The bot itself still requires its separate continuously running process; a free web dashboard does not keep the Discord Gateway connected.
