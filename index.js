@@ -1676,7 +1676,7 @@ async function ensureStaffPanelCategory() {
 
 async function repairLegacyStaffApplicationQueue() {
   const {data:legacy,error}=await supabase.from('discord_staff_applications')
-    .select('id,discord_user_id,discord_tag,minecraft_username,position,answers,created_at,status,application_type')
+    .select('id,discord_user_id,discord_tag,minecraft_username,position,answers,created_at,status,application_type,application_channel_id')
     .eq('guild_id',guildId).eq('application_mode','LEGACY').neq('status','DRAFT')
     .order('created_at',{ascending:true}).limit(25);
   if(error) throw error;
@@ -1690,20 +1690,30 @@ async function repairLegacyStaffApplicationQueue() {
   for(const app of legacy) {
     const marker='legacy-staff-app-'+app.id;
     const existing=[...recent.values()].find(m=>m.author.id===client.user.id&&m.embeds.some(e=>e.footer?.text?.includes(marker)||e.description?.includes(app.id)));
-    const statusLabel=String(app.status||'SUBMITTED').replace('_',' ');
+    const status=String(app.status||'SUBMITTED').toUpperCase();
+    const statusLabel=status.replaceAll('_',' ');
+    const room=app.application_channel_id?await client.channels.fetch(app.application_channel_id).catch(()=>null):null;
+    const roomClosed=!!room&&(room.name.startsWith('closed-')||(room.topic||'').includes('CLOSED'));
     const response=clean(app.answers?.response||'No written response was saved.',1200);
-    const description='**Applicant:** <@'+app.discord_user_id+'>\\n**Discord:** '+clean(app.discord_tag,80)+'\\n**Category:** '+clean(app.application_type||'Discord Staff',80)+'\\n**Minecraft:** '+clean(app.minecraft_username,16)+'\\n**Requested role:** '+clean(app.position,80)+'\\n**Submitted:** '+new Date(app.created_at).toISOString()+'\\n**Application ID:** '+app.id+'\\n**Review status:** **'+statusLabel+'**\\n\\n**Saved response**\\n'+response+'\\n\\n⚠️ Older application record: the original application did not use the current question flow.';
-    const card=embed('Staff application • '+statusLabel,description,app.status==='APPROVED'?0x2ecc71:app.status==='DECLINED'?0xe74c3c:app.status==='INTERVIEW'?0x9b59b6:app.status==='ON_HOLD'?0xe0a13a:0x3498db);
-    card.setFooter({text:'SolaceCore • '+marker});
+    const card=embed('SolaceCore • Staff application review',
+      '**Applicant**\n<@'+app.discord_user_id+'>\n\n'+
+      '**Discord account**\n'+clean(app.discord_tag,80)+'\n\n'+
+      '**Application category**\n'+clean(app.application_type||'Discord Staff',80)+'\n\n'+
+      '**Minecraft username**\n'+clean(app.minecraft_username||'Not provided',32)+'\n\n'+
+      '**Requested role**\n'+clean(app.position||'Not specified',100)+'\n\n'+
+      '**Review status**\n**'+statusLabel+'**\n\n'+
+      '**Interview ticket**\n'+(room?(roomClosed?'🔒 CLOSED • ':'🟢 OPEN • ')+'<#'+room.id+'>':'Not created')+'\n\n'+
+      '**Submitted**\n'+new Date(app.created_at).toISOString()+'\n\n'+
+      '**Application ID**\n'+app.id+'\n\n'+
+      '**Saved response**\n'+response+'\n\n'+
+      '⚠️ **Legacy submission:** this record predates the current questionnaire and does not contain the completed application questions.',
+      status==='APPROVED'?0x2ecc71:status==='DECLINED'?0xe74c3c:status==='INTERVIEW'?0x9b59b6:status==='ON_HOLD'?0xe0a13a:0x3498db);
+    card.setFooter({text:'SolaceCore • Private staff review • '+marker});
     const controls=new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId('sc_staff_review_'+app.id+'_REVIEWING').setLabel('Start review').setStyle(ButtonStyle.Primary),
-      new ButtonBuilder().setCustomId('sc_staff_review_'+app.id+'_INTERVIEW').setLabel('Interview').setStyle(ButtonStyle.Secondary),
-      new ButtonBuilder().setCustomId('sc_staff_review_'+app.id+'_ON_HOLD').setLabel('Hold').setStyle(ButtonStyle.Secondary),
-      new ButtonBuilder().setCustomId('sc_staff_review_'+app.id+'_APPROVED').setLabel('Accept').setStyle(ButtonStyle.Success),
-      new ButtonBuilder().setCustomId('sc_staff_review_'+app.id+'_DECLINED').setLabel('Deny').setStyle(ButtonStyle.Danger)
+      new ButtonBuilder().setCustomId('sc_staff_review_'+app.id+'_REVIEWING').setLabel('Reopen review').setStyle(ButtonStyle.Secondary)
     );
-    if(existing) { await existing.edit({embeds:[card],components:[controls],allowedMentions:{parse:[]}}); updated++; }
-    else { await review.send({embeds:[card],components:[controls],allowedMentions:{users:[app.discord_user_id]}}); posted++; }
+    if(existing) { await existing.edit({content:'',embeds:[card],components:[controls],allowedMentions:{parse:[]}}); updated++; }
+    else { await review.send({embeds:[card],components:[controls],allowedMentions:{parse:[]}}); posted++; }
   }
   if(posted||updated) console.log('[SolaceCore Discord] Legacy application review cards synced: '+posted+' posted, '+updated+' updated.');
 }
