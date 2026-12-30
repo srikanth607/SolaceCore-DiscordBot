@@ -5,7 +5,13 @@ import {
 
 const safe=(v,n=1000)=>String(v??'').replace(/[\u0000-\u001f]/g,' ').trim().slice(0,n);
 const card=(title,description,color=0x67d5ff)=>new EmbedBuilder().setColor(color).setTitle(title).setDescription(description).setFooter({text:'SolaceCore • One Community. One Experience.'}).setTimestamp();
-const staff=i=>Boolean(i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)||i.memberPermissions?.has(PermissionFlagsBits.ModerateMembers)||i.memberPermissions?.has(PermissionFlagsBits.Administrator));
+async function staff(i){
+  if(i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)||i.memberPermissions?.has(PermissionFlagsBits.ModerateMembers)||i.memberPermissions?.has(PermissionFlagsBits.Administrator))return true;
+  const {data,error}=await supabase.from('discord_guild_settings').select('settings').eq('guild_id',guildId).maybeSingle();
+  if(error)throw error;
+  const roleIds=Object.values(data?.settings?.roles||{}).filter(Boolean);
+  return Boolean(i.member?.roles?.cache?.some(role=>roleIds.includes(role.id)));
+}
 
 export function installAdvancedFeatures(client,supabase,guildId,token,logError=()=>{}) {
   const commands=[
@@ -101,14 +107,14 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
         return i.reply({content:'Your suggestion has been sent for staff review.',ephemeral:true});
       }
       if(i.commandName==='case-note'){
-        if(!staff(i))return i.reply({content:'Staff permission is required.',ephemeral:true});
+        if(!await staff(i))return i.reply({content:'Staff permission is required.',ephemeral:true});
         const member=i.options.getUser('member'),note=safe(i.options.getString('note'),1200);
         const {error}=await supabase.from('discord_member_case_notes').insert({guild_id:guildId,discord_user_id:member.id,author_user_id:i.user.id,note});
         if(error)throw error;
         return i.reply({content:'Private case note saved for '+member.tag+'.',ephemeral:true});
       }
       if(i.commandName==='ticket-note'){
-        if(!staff(i))return i.reply({content:'Staff permission is required.',ephemeral:true});
+        if(!await staff(i))return i.reply({content:'Staff permission is required.',ephemeral:true});
         const {data:t,error}=await supabase.from('discord_tickets').select('id').eq('guild_id',guildId).eq('channel_id',i.channelId).eq('status','OPEN').maybeSingle();
         if(error)throw error;if(!t)return i.reply({content:'Use this command inside an open SolaceCore ticket.',ephemeral:true});
         const note=safe(i.options.getString('note'),1200);
@@ -117,7 +123,7 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
         return i.reply({content:'Private internal note saved. It is not visible to the ticket opener.',ephemeral:true});
       }
       if(i.commandName==='ticket-handover'){
-        if(!staff(i))return i.reply({content:'Staff permission is required.',ephemeral:true});
+        if(!await staff(i))return i.reply({content:'Staff permission is required.',ephemeral:true});
         const target=i.options.getUser('member');
         const targetMember=await i.guild.members.fetch(target.id).catch(()=>null);
         const {data:gs}=await supabase.from('discord_guild_settings').select('settings').eq('guild_id',guildId).maybeSingle();
@@ -133,7 +139,7 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
         return i.reply({content:'Ticket handed over to '+target.tag+'.',ephemeral:true});
       }
       if(i.commandName==='ticket-reopen'){
-        if(!staff(i))return i.reply({content:'Staff permission is required.',ephemeral:true});
+        if(!await staff(i))return i.reply({content:'Staff permission is required.',ephemeral:true});
         const channel=i.options.getChannel('channel');
         const {data:t,error}=await supabase.from('discord_tickets').select('id,opener_user_id,category').eq('guild_id',guildId).eq('channel_id',channel.id).eq('status','CLOSED').maybeSingle();
         if(error)throw error;if(!t)return i.reply({content:'No closed SolaceCore ticket was found for that channel.',ephemeral:true});
@@ -145,7 +151,7 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
         return i.reply({content:'Ticket reopened: '+channel,ephemeral:true});
       }
       if(i.commandName==='case-history'){
-        if(!staff(i))return i.reply({content:'Staff permission is required.',ephemeral:true});
+        if(!await staff(i))return i.reply({content:'Staff permission is required.',ephemeral:true});
         const member=i.options.getUser('member');
         const {data:notes,error}=await supabase.from('discord_member_case_notes').select('author_user_id,note,created_at').eq('guild_id',guildId).eq('discord_user_id',member.id).order('created_at',{ascending:false}).limit(10);
         if(error)throw error;
@@ -153,7 +159,7 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
         return i.reply({content:body.slice(0,1900),ephemeral:true});
       }
       if(i.commandName==='staff-performance'){
-        if(!staff(i))return i.reply({content:'Staff permission is required.',ephemeral:true});
+        if(!await staff(i))return i.reply({content:'Staff permission is required.',ephemeral:true});
         const since=new Date(Date.now()-30*24*60*60*1000).toISOString();
         const {data:rows,error}=await supabase.from('discord_tickets').select('claimed_by,status,created_at,closed_at').eq('guild_id',guildId).not('claimed_by','is',null).gte('created_at',since).limit(1000);
         if(error)throw error;
@@ -166,7 +172,7 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
         return i.reply({ephemeral:true,embeds:[card('👥 Staff ticket workload • 30 days',body)]});
       }
       if(i.commandName==='ticket-report'){
-        if(!staff(i))return i.reply({content:'Staff permission is required.',ephemeral:true});
+        if(!await staff(i))return i.reply({content:'Staff permission is required.',ephemeral:true});
         const {data,error}=await supabase.from('discord_tickets').select('status,priority,created_at,closed_at,claimed_by').eq('guild_id',guildId).order('created_at',{ascending:false}).limit(500);
         if(error)throw error;
         const {data:ratings,error:ratingError}=await supabase.from('discord_ticket_feedback').select('rating').eq('guild_id',guildId).limit(500);
@@ -199,7 +205,7 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
       return i.reply({content:'Vote saved for **'+safe(p.options[Number(choice)],80)+'**. You can change it while the poll is open.',ephemeral:true});
     }
     if(i.isButton()&&i.customId.startsWith('sc_suggest_')){
-      if(!staff(i))return i.reply({content:'Only staff can review suggestions.',ephemeral:true});
+      if(!await staff(i))return i.reply({content:'Only staff can review suggestions.',ephemeral:true});
       const [, ,decision,id]=i.customId.split('_');
       const status=decision==='approve'?'APPROVED':'DECLINED';
       const {data:s,error}=await supabase.from('discord_suggestions').update({status,reviewed_by:i.user.id,reviewed_at:new Date().toISOString()}).eq('id',id).eq('guild_id',guildId).eq('status','PENDING').select('idea,discord_user_id').maybeSingle();
