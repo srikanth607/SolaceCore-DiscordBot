@@ -305,18 +305,28 @@ const DC_TICKET_CATEGORIES = [
   ['dc_notifications','Notifications / Pings'],['dc_profile','Profile / Nickname Help'],['dc_media','Media / Emoji Help'],['dc_server','Server Setup Issue'],['dc_other','Other Discord Issue']
 ];
 
+function solaceCustomEmoji(keywords=[],slot=0,fallback='🎫') {
+  const guild=client.guilds.cache.get(guildId);
+  const emojis=guild?[...guild.emojis.cache.values()]:[];
+  if(!emojis.length) return fallback;
+  const terms=(Array.isArray(keywords)?keywords:[keywords]).map(x=>String(x).toLowerCase());
+  const match=emojis.find(e=>terms.some(term=>term&&e.name.toLowerCase().includes(term)));
+  const chosen=match||emojis[((slot%emojis.length)+emojis.length)%emojis.length];
+  return {id:chosen.id,name:chosen.name,animated:chosen.animated};
+}
+
 function ticketPanelComponents(mcPage=0,dcPage=0) {
   const makeMenu=(kind,items,page,placeholder)=>new ActionRowBuilder().addComponents(
     new StringSelectMenuBuilder()
       .setCustomId('solace_ticket_select_'+kind)
       .setPlaceholder(placeholder+' • Page '+(page+1)+'/2')
-      .addOptions(items.slice(page*25,(page+1)*25).map(([value,label])=>({label,value,description:'Open a private '+(kind==='mc'?'Minecraft':'Discord')+' support ticket'})))
+      .addOptions(items.slice(page*25,(page+1)*25).map(([value,label],index)=>({label,value,description:'Open a private '+(kind==='mc'?'Minecraft':'Discord')+' support ticket',emoji:solaceCustomEmoji([value.split('_')[1],label.split(/[ /-]/)[0]],(kind==='mc'?0:30)+page*25+index,kind==='mc'?'⛏️':'💬')})))
   );
   const makePager=(kind,page)=>new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId('solace_ticket_page_'+kind+'_0').setLabel('Previous '+(kind==='mc'?'Minecraft':'Discord')).setStyle(ButtonStyle.Secondary).setDisabled(page===0),
     new ButtonBuilder().setCustomId('solace_ticket_page_'+kind+'_1').setLabel('Next '+(kind==='mc'?'Minecraft':'Discord')).setStyle(ButtonStyle.Secondary).setDisabled(page===1)
   );
-  return [makeMenu('mc',MC_TICKET_CATEGORIES,mcPage,'⛏️ Minecraft Tickets'),makeMenu('dc',DC_TICKET_CATEGORIES,dcPage,'💬 Discord Tickets'),makePager('mc',mcPage),makePager('dc',dcPage),new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('solace_ticket_guide').setLabel('Ticket Guide').setEmoji('📘').setStyle(ButtonStyle.Secondary),new ButtonBuilder().setCustomId('solace_ticket_mine').setLabel('My Tickets').setEmoji('📂').setStyle(ButtonStyle.Primary))];
+  return [makeMenu('mc',MC_TICKET_CATEGORIES,mcPage,'⛏️ Minecraft Tickets'),makeMenu('dc',DC_TICKET_CATEGORIES,dcPage,'💬 Discord Tickets'),makePager('mc',mcPage),makePager('dc',dcPage),new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('solace_ticket_guide').setLabel('Ticket Guide').setEmoji(solaceCustomEmoji(['guide','book','help'],0,'📘')).setStyle(ButtonStyle.Secondary),new ButtonBuilder().setCustomId('solace_ticket_mine').setLabel('My Tickets').setEmoji(solaceCustomEmoji(['ticket','folder','support'],1,'📂')).setStyle(ButtonStyle.Primary))];
 }
 
 async function ensureTicketPanel() {
@@ -370,7 +380,7 @@ async function createTicket(interaction, topic, category='general') {
   });
   const {error}=await supabase.from('discord_tickets').insert({guild_id:interaction.guildId,channel_id:channel.id,opener_user_id:interaction.user.id,opener_tag:interaction.user.tag,category});
   if(error) throw error;
-  await channel.send({content:'<@!'+interaction.user.id+'>',embeds:[embed('Support ticket','**Topic:** '+clean(topic,1500)+'\nA staff member will assist you. Do not share passwords or private account credentials.')],components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('solace_ticket_claim').setLabel('Claim Ticket').setEmoji('🙋').setStyle(ButtonStyle.Primary),new ButtonBuilder().setCustomId('solace_ticket_add_member').setLabel('Add Member').setEmoji('➕').setStyle(ButtonStyle.Secondary),new ButtonBuilder().setCustomId('solace_ticket_close').setLabel('Close Ticket').setEmoji('🔒').setStyle(ButtonStyle.Danger)),new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('solace_ticket_details').setLabel('Ticket Details').setEmoji('ℹ️').setStyle(ButtonStyle.Secondary),new ButtonBuilder().setCustomId('solace_ticket_rename').setLabel('Rename Ticket').setEmoji('✏️').setStyle(ButtonStyle.Secondary),new ButtonBuilder().setCustomId('solace_ticket_request_staff').setLabel('Request Staff').setEmoji('🔔').setStyle(ButtonStyle.Success)),new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId('solace_ticket_priority').setPlaceholder('Set ticket priority (staff)').addOptions({label:'Low',value:'LOW',emoji:'🟢'},{label:'Normal',value:'NORMAL',emoji:'🔵'},{label:'High',value:'HIGH',emoji:'🟠'},{label:'Urgent',value:'URGENT',emoji:'🔴'}))],allowedMentions:{users:[interaction.user.id]}});
+  await channel.send({content:'<@!'+interaction.user.id+'>',embeds:[embed('Support ticket','**Topic:** '+clean(topic,1500)+'\nA staff member will assist you. Do not share passwords or private account credentials.')],components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('solace_ticket_claim').setLabel('Claim Ticket').setEmoji(solaceCustomEmoji(['claim','staff','support'],2,'🙋')).setStyle(ButtonStyle.Primary),new ButtonBuilder().setCustomId('solace_ticket_add_member').setLabel('Add Member').setEmoji(solaceCustomEmoji(['add','plus','member'],3,'➕')).setStyle(ButtonStyle.Secondary),new ButtonBuilder().setCustomId('solace_ticket_close').setLabel('Close Ticket').setEmoji(solaceCustomEmoji(['close','lock'],4,'🔒')).setStyle(ButtonStyle.Danger)),new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('solace_ticket_details').setLabel('Ticket Details').setEmoji(solaceCustomEmoji(['info','details'],5,'ℹ️')).setStyle(ButtonStyle.Secondary),new ButtonBuilder().setCustomId('solace_ticket_rename').setLabel('Rename Ticket').setEmoji(solaceCustomEmoji(['edit','rename','pencil'],6,'✏️')).setStyle(ButtonStyle.Secondary),new ButtonBuilder().setCustomId('solace_ticket_request_staff').setLabel('Request Staff').setEmoji(solaceCustomEmoji(['notify','bell','ping'],7,'🔔')).setStyle(ButtonStyle.Success)),new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId('solace_ticket_priority').setPlaceholder('Set ticket priority (staff)').addOptions({label:'Low',value:'LOW',emoji:'🟢'},{label:'Normal',value:'NORMAL',emoji:'🔵'},{label:'High',value:'HIGH',emoji:'🟠'},{label:'Urgent',value:'URGENT',emoji:'🔴'}))],allowedMentions:{users:[interaction.user.id]}});
   return interaction.reply({content:`Your private ticket is ready: ${channel}`,ephemeral:true});
 }
 
@@ -570,7 +580,7 @@ async function handleInteraction(i) {
       settings.verificationChannelId=channel.id;
       settings.verificationRoleId=role.id;
       await saveSettings(settings,i.user.id,i.guildId);
-      const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('solace_verify').setLabel('Verify Me').setStyle(ButtonStyle.Success).setEmoji('✅'));
+      const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('solace_verify').setLabel('Verify Me').setStyle(ButtonStyle.Success).setEmoji(solaceCustomEmoji(['verify','check','tick'],8,'✅')));
       await channel.send({embeds:[embed('🔐 SolaceCore Member Verification','Welcome to SolaceCore! Press **Verify Me** below to receive the verified-member role and unlock the community.',0x67d5ff)],components:[row]});
       return i.reply({content:'Verification panel posted in '+channel+'. Verified role: '+role+'.',ephemeral:true});
     }
