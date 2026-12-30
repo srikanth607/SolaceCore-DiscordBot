@@ -1,19 +1,28 @@
 services:
-  - type: worker
-    name: solacecore-discord-bot
+  - type: web
+    name: solacecore-discord-control
     runtime: node
-    plan: 0.5c-512mb
+    plan: free
     region: singapore
     buildCommand: npm install
-    startCommand: npm start
-    autoDeployTrigger: commit
+    startCommand: npm run dashboard
+    healthCheckPath: /healthz
+    autoDeploy: true
     envVars:
       - key: DISCORD_BOT_TOKEN
         sync: false
       - key: DISCORD_GUILD_ID
         sync: false
-      - key: SUPABASE_URL
+      - key: DISCORD_CLIENT_ID
+        value: "1587433510317072456"
+      - key: DISCORD_CLIENT_SECRET
         sync: false
+      - key: DISCORD_REDIRECT_URI
+        value: https://solacecore-discord-control.onrender.com/auth/callback
+      - key: DASHBOARD_SESSION_SECRET
+        generateValue: true
+      - key: SUPABASE_URL
+        value: https://jyovcedqaedvcmzqtyvn.supabase.co
       - key: SUPABASE_SECRET_KEY
         sync: false
       - key: SOLACE_WEBSITE_URL
