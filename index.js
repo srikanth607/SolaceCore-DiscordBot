@@ -462,7 +462,8 @@ async function handleInteraction(i) {
         await log.send({embeds:[embed('📄 Ticket Transcript','**Ticket:** #'+i.channel.name+'\\n**Opened by:** <@'+ticket.opener_user_id+'>\\n**Closed by:** '+i.user+'\\n**Category:** '+clean(ticket.category,100)+'\\n**Priority:** '+clean(ticket.priority||'NORMAL',20)+'\\n**Reason:** '+reason+'\\n**Messages:** '+ordered.length)]});
         let chunk='';
         for(const m of ordered) {
-          const line='['+new Date(m.createdTimestamp).toISOString()+'] '+(m.author?.tag||'Unknown')+': '+clean(m.content,500);
+          const attachmentLinks=m.attachments?.size?' [Attachments: '+[...m.attachments.values()].map(a=>a.url).join(', ')+']':'';
+          const line='['+new Date(m.createdTimestamp).toISOString()+'] '+(m.author?.tag||'Unknown')+': '+clean(m.content,500)+attachmentLinks;
           if((chunk+'\\n'+line).length>1800) { await log.send({content:chunk}); chunk=line; } else chunk+=(chunk?'\\n':'')+line;
         }
         if(chunk) await log.send({content:chunk});
