@@ -1,0 +1,60 @@
+import express from 'express';
+import session from 'express-session';
+import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
+import { createClient } from '@supabase/supabase-js';
+
+const app=express();
+const env=process.env;
+const guildId=env.DISCORD_GUILD_ID||'';
+const botToken=env.DISCORD_BOT_TOKEN||'';
+const clientId=env.DISCORD_CLIENT_ID||'1587433510317072456';
+const clientSecret=env.DISCORD_CLIENT_SECRET||'';
+const callbackUrl=env.DISCORD_REDIRECT_URI||'https://solacecore-discord-control.onrender.com/auth/callback';
+const supabaseUrl=env.SUPABASE_URL||'';
+const supabaseKey=env.SUPABASE_SECRET_KEY||env.SUPABASE_SERVICE_ROLE_KEY||'';
+const supabase=supabaseUrl&&supabaseKey?createClient(supabaseUrl,supabaseKey,{auth:{autoRefreshToken:false,persistSession:false}}):null;
+const configured=()=>Boolean(guildId&&botToken&&clientSecret&&env.DASHBOARD_SESSION_SECRET&&supabase);
+app.set('trust proxy',1);
+app.use(helmet({contentSecurityPolicy:{directives:{defaultSrc:["'self'"],scriptSrc:["'self'"],styleSrc:["'self'"],imgSrc:["'self'","https://cdn.discordapp.com"],connectSrc:["'self'"],objectSrc:["'none'"],baseUri:["'self'"],frameAncestors:["'none'"]}}}));
+app.use(express.json({limit:'32kb'}));
+app.use(session({name:'solace_dc_sid',secret:env.DASHBOARD_SESSION_SECRET||'setup-required-change-this',resave:false,saveUninitialized:false,cookie:{httpOnly:true,secure:true,sameSite:'lax',maxAge:1000*60*60*8}}));
+app.use('/auth',rateLimit({windowMs:60000,limit:20,standardHeaders:true,legacyHeaders:false}));
+app.use('/api',rateLimit({windowMs:60000,limit:90,standardHeaders:true,legacyHeaders:false}));
+app.use(express.static('public',{index:false,fallthrough:true}));
+const discord=async(path,options={})=>{if(!botToken)throw new Error('DISCORD_BOT_TOKEN is not configured');const r=await fetch('https://discord.com/api/v10'+path,{...options,headers:{Authorization:'Bot '+botToken,'Content-Type':'application/json',...(options.headers||{})}});const body=await r.json().catch(()=>({}));if(!r.ok)throw new Error(body.message||'Discord API request failed');return body;};
+const safe=(v,n=500)=>String(v??'').replace(/[\u0000-\u001f]/g,' ').trim().slice(0,n);
+async function staffCheck(accessToken){
+ const [user,member,roles]=await Promise.all([
+  fetch('https://discord.com/api/users/@me',{headers:{Authorization:'Bearer '+accessToken}}).then(r=>r.json()),
+  discord('/guilds/'+guildId+'/members/@me').catch(()=>null),
+  discord('/guilds/'+guildId+'/roles').catch(()=>[])
+ ]);
+ if(!user.id||!member?.user?.id||user.id!==member.user.id)return null;
+ const guildMember=await discord('/guilds/'+guildId+'/members/'+user.id).catch(()=>null);
+ if(!guildMember)return null;
+ const byId=new Map(roles.map(r=>[r.id,r]));
+ const authorized=(guildMember.roles||[]).some(id=>{const p=BigInt(byId.get(id)?.permissions||'0');return (p&(1n<<3n))!==0n||(p&(1n<<5n))!==0n||(p&(1n<<28n))!==0n;});
+ return authorized?{id:user.id,username:user.username,global_name:user.global_name||user.username,avatar:user.avatar? 'https://cdn.discordapp.com/avatars/'+user.id+'/'+user.avatar+'.png':null}:null;
+}
+function requireStaff(req,res,next){if(!req.session.staff)return res.status(401).json({error:'Sign in with an authorized Discord staff account.'});next();}
+function requireConfig(req,res,next){if(!configured())return res.status(503).json({error:'Dashboard setup is incomplete. Configure Discord OAuth, bot, Supabase and session environment variables in Render.'});next();}
+app.get('/healthz',(req,res)=>res.json({ok:true,app:'SolaceCore Discord Control',authConfigured:Boolean(clientSecret&&env.DASHBOARD_SESSION_SECRET),backendConfigured:Boolean(guildId&&botToken&&supabase)}));
+app.get('/',(req,res)=>res.sendFile(process.cwd()+'/public/dashboard.html'));
+app.get('/auth/login',requireConfig,(req,res)=>{const state=cryptoRandom();req.session.oauthState=state;const u=new URL('https://discord.com/oauth2/authorize');u.searchParams.set('client_id',clientId);u.searchParams.set('redirect_uri',callbackUrl);u.searchParams.set('response_type','code');u.searchParams.set('scope','identify');u.searchParams.set('state',state);res.redirect(u.toString());});
+app.get('/auth/callback',requireConfig,async(req,res)=>{try{if(!req.query.code||!req.query.state||req.query.state!==req.session.oauthState)return res.status(400).send('Invalid sign-in state. Return to dashboard and try again.');delete req.session.oauthState;const form=new URLSearchParams({client_id:clientId,client_secret:clientSecret,grant_type:'authorization_code',code:String(req.query.code),redirect_uri:callbackUrl});const tokenRes=await fetch('https://discord.com/api/oauth2/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:form});const token=await tokenRes.json();if(!token.access_token)throw new Error('Discord sign-in could not be completed');const staff=await staffCheck(token.access_token);if(!staff)return res.status(403).send('This Discord account does not have an authorized staff role in the SolaceCore server.');req.session.staff=staff;res.redirect('/');}catch(e){res.status(400).send(safe(e.message));}});
+app.post('/auth/logout',(req,res)=>req.session.destroy(()=>res.json({ok:true})));
+app.get('/api/me',requireStaff,(req,res)=>res.json({staff:req.session.staff}));
+app.get('/api/overview',requireStaff,async(req,res)=>{try{const [events,applications,tickets,moderation,heartbeat]=await Promise.all([
+ supabase.from('server_events').select('id,title,status,starts_at,teams_enabled,registration_enabled').order('starts_at',{ascending:true}).limit(30),
+ supabase.from('discord_staff_applications').select('id,discord_user_id,position,status,created_at').eq('guild_id',guildId).order('created_at',{ascending:false}).limit(20),
+ supabase.from('discord_tickets').select('id,discord_user_id,channel_id,status,topic,created_at').eq('guild_id',guildId).order('created_at',{ascending:false}).limit(20),
+ supabase.from('discord_moderation_logs').select('*').eq('guild_id',guildId).order('created_at',{ascending:false}).limit(20),
+ supabase.from('discord_bot_heartbeat').select('status,bot_user,last_seen_at').eq('guild_id',guildId).maybeSingle()
+ ]);res.json({events:events.data||[],applications:applications.data||[],tickets:tickets.data||[],moderation:moderation.data||[],heartbeat:heartbeat.data||{status:'OFFLINE'},warnings:[events,applications,tickets,moderation,heartbeat].filter(x=>x.error).map(x=>x.error.message)});}catch(e){res.status(500).json({error:safe(e.message)});}});
+app.patch('/api/events/:id/teams',requireStaff,async(req,res)=>{try{const enabled=Boolean(req.body.enabled);const {data,error}=await supabase.from('server_events').update({teams_enabled:enabled}).eq('id',req.params.id).select('id,title,teams_enabled').single();if(error)throw error;await supabase.from('discord_dashboard_audit').insert({guild_id:guildId,actor_id:req.session.staff.id,action:'EVENT_TEAMS_TOGGLE',target_id:req.params.id,details:{enabled}}).catch(()=>{});res.json({event:data});}catch(e){res.status(400).json({error:safe(e.message)});}});
+app.post('/api/announce',requireStaff,async(req,res)=>{try{const channel=safe(req.body.channel_id,24),message=safe(req.body.message,1800);if(!/^\d{15,22}$/.test(channel)||message.length<1)throw new Error('Enter a valid channel ID and announcement.');await discord('/channels/'+channel+'/messages',{method:'POST',body:JSON.stringify({content:message,allowed_mentions:{parse:[]}})});res.json({ok:true});}catch(e){res.status(400).json({error:safe(e.message)});}});
+app.post('/api/moderation',requireStaff,async(req,res)=>{try{const user=safe(req.body.user_id,24),action=safe(req.body.action,12),reason=safe(req.body.reason,400)||'SolaceCore staff action';if(!/^\d{15,22}$/.test(user))throw new Error('Enter a valid Discord user ID.');if(action==='timeout'){const mins=Math.max(1,Math.min(40320,Number(req.body.minutes)||10));await discord('/guilds/'+guildId+'/members/'+user,{method:'PATCH',body:JSON.stringify({communication_disabled_until:new Date(Date.now()+mins*60000).toISOString(),reason})});}else if(action==='kick'){await discord('/guilds/'+guildId+'/members/'+user,{method:'DELETE',headers:{'X-Audit-Log-Reason':encodeURIComponent(reason)}});}else if(action==='ban'){await discord('/guilds/'+guildId+'/bans/'+user,{method:'PUT',body:JSON.stringify({delete_message_seconds:0,reason})});}else throw new Error('Unsupported moderation action.');await supabase.from('discord_dashboard_audit').insert({guild_id:guildId,actor_id:req.session.staff.id,action:'MOD_'+action.toUpperCase(),target_id:user,details:{reason}}).catch(()=>{});res.json({ok:true});}catch(e){res.status(400).json({error:safe(e.message)});}});
+app.use((err,req,res,next)=>{console.error('[Discord dashboard]',err);res.status(500).json({error:'Unexpected dashboard error.'});});
+function cryptoRandom(){return Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,'0')).join('');}
+const port=Number(env.PORT||10000);app.listen(port,'0.0.0.0',()=>console.log('[SolaceCore Discord Control] listening on '+port));
