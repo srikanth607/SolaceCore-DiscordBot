@@ -550,6 +550,8 @@ async function canManageTicket(i) {
   return Boolean(i.member?.roles?.cache?.some(role=>staffRoleIds.includes(role.id)));
 }
 
+const STAFF_APPLICATION_REVIEWER_ROLE_IDS = ['1576974656840138863','1576974669351755837','1576974673068036126','1576974675400200333'];
+
 const STAFF_APPLICATION_QUESTIONS = [
   {key:'minecraft_username',label:'Minecraft username',title:'Minecraft username',prompt:'What is your exact Minecraft username? Use the name you currently use on SolaceCore.',placeholder:'Your in-game username',max:16,style:TextInputStyle.Short},
   {key:'preferred_role',label:'Preferred staff role',title:'Preferred staff role',prompt:'Which staff role or area are you interested in, and why does it suit you?',placeholder:'Helper, Support, Moderator, etc.',max:300},
@@ -565,6 +567,15 @@ const STAFF_APPLICATION_QUESTIONS = [
   {key:'uncertain_rule',label:'You are unsure of a rule',title:'Scenario 4 • Unsure what to do',prompt:'A situation comes up and you are not sure which rule applies. What would you do before taking action?',placeholder:'Explain when and how you would ask for help',max:1000},
   {key:'raid_response',label:'Spam or raid situation',title:'Scenario 5 • Spam or raid',prompt:'A wave of spam or suspicious new accounts appears. What would your priorities be, and when would you escalate to senior staff?',placeholder:'Focus on safe, calm and coordinated moderation',max:1000},
   {key:'confidentiality',label:'Handling private information',title:'Confidentiality and trust',prompt:'Why must staff keep private tickets, reports and application details confidential? What would you do if someone asked you to share private staff information?',placeholder:'Explain how you would protect member privacy',max:1000},
+  {key:'member_communication',label:'Communicating with members',title:'Clear communication',prompt:'A member is upset and says staff never listen. How would you reply so they feel heard while still keeping the conversation respectful and within the rules?',placeholder:'Write the kind of response you would send',max:1000},
+  {key:'priorities',label:'Managing several situations',title:'Prioritising tasks',prompt:'You receive a support ticket, notice a heated public argument and are asked to help with an event at the same time. How would you decide what to handle first?',placeholder:'Explain your priorities and reasoning',max:1000},
+  {key:'evidence',label:'Checking evidence',title:'Evidence before action',prompt:'A member reports another player but only provides part of a conversation. What information would you check before deciding whether action is needed?',placeholder:'Explain how you would verify the situation fairly',max:1000},
+  {key:'own_mistake',label:'Admitting a mistake',title:'Taking responsibility',prompt:'You take a moderation action and later discover you misunderstood the situation. What would you do next, and how would you communicate the correction?',placeholder:'Explain how you would put things right',max:1000},
+  {key:'special_treatment',label:'Requests for special treatment',title:'Fairness and boundaries',prompt:'A popular member or friend asks you to make an exception to a rule. How would you respond and make sure everyone is treated consistently?',placeholder:'Describe your response',max:1000},
+  {key:'support_ticket',label:'Handling a support ticket',title:'Support and ticket handling',prompt:'A member opens a ticket with a problem you cannot solve yourself. How would you keep them informed and make sure the issue reaches the right person?',placeholder:'Explain the steps you would take',max:1000},
+  {key:'teamwork',label:'Working with the staff team',title:'Teamwork and handovers',prompt:'You need to leave while a member issue is still being handled. What details would you pass to another staff member, and how would you avoid sharing unnecessary private information?',placeholder:'Describe a clear and responsible handover',max:1000},
+  {key:'feedback',label:'Receiving feedback',title:'Learning from feedback',prompt:'A senior staff member gives you feedback that you disagree with at first. How would you handle the conversation and decide what to do next?',placeholder:'Be honest about how you would respond',max:1000},
+  {key:'reliability',label:'Reliability and commitment',title:'Staff responsibility',prompt:'Staff responsibilities can sometimes be repetitive or busy. How would you stay reliable, communicate when unavailable and avoid making promises you cannot keep?',placeholder:'Explain what dependable staff behaviour means to you',max:1000},
   {key:'final_note',label:'Anything else?',title:'Final note',prompt:'Is there anything else you want the management team to know about your application?',placeholder:'Optional context about your application',max:1000}
 ];
 
@@ -614,9 +625,9 @@ Your completed application goes to the private staff review channel. Shortlisted
     const {data:existing,error:lookupError}=await supabase.from('discord_staff_applications').select('id,application_channel_id,status').eq('guild_id',i.guildId).eq('discord_user_id',i.user.id).in('status',['DRAFT','SUBMITTED','REVIEWING','INTERVIEW','ON_HOLD']).limit(1);
     if(lookupError) throw lookupError;
     if(existing?.length) return i.reply({content:existing[0].application_channel_id?'You already have an active application: <#'+existing[0].application_channel_id+'>. Continue there.':'You already have an active staff application. Please wait for the team to review it.',ephemeral:true});
-    const staffRole=await i.guild.roles.fetch('1587750613263847445').catch(()=>null);
+    const reviewerRoles=STAFF_APPLICATION_REVIEWER_ROLE_IDS.map(id=>i.guild.roles.cache.get(id)).filter(Boolean);
     const parent=await i.guild.channels.fetch('1587774018662961224').catch(()=>null);
-    if(!staffRole||!parent||parent.type!==ChannelType.GuildCategory) return i.reply({content:'The private staff application category or staff role is unavailable. Please contact management.',ephemeral:true});
+    if(!reviewerRoles.length||!parent||parent.type!==ChannelType.GuildCategory) return i.reply({content:'The private application category or designated reviewer roles are unavailable. Please contact management.',ephemeral:true});
     const {data:app,error}=await supabase.from('discord_staff_applications').insert({guild_id:i.guildId,discord_user_id:i.user.id,discord_tag:i.user.tag,minecraft_username:null,position:'Pending',answers:{},status:'DRAFT',current_question:0}).select('id').single();
     if(error) throw error;
     let channel=null;
@@ -630,13 +641,13 @@ Your completed application goes to the private staff review channel. Shortlisted
         permissionOverwrites:[
           {id:i.guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},
           {id:i.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.AttachFiles]},
-          {id:staffRole.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.EmbedLinks]}
+          ...reviewerRoles.map(role=>({id:role.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.EmbedLinks]}))
         ],
         reason:'Create private step-by-step SolaceCore staff application'
       });
       const {error:updateError}=await supabase.from('discord_staff_applications').update({application_channel_id:channel.id}).eq('id',app.id).eq('guild_id',i.guildId);
       if(updateError) throw updateError;
-      await channel.send({content:i.user.toString(),embeds:[embed('Welcome to your staff application','This is your **private application ticket**. The bot will ask '+STAFF_APPLICATION_QUESTIONS.length+' questions, one at a time. Select **Answer this question**, submit your reply, and the next question will appear. Your progress is saved as you go.\\n\\nPlease be honest and detailed. Do not share passwords, login codes, private contact details or other sensitive information.',0x263b57)],allowedMentions:{users:[i.user.id]}});
+      await channel.send({content:i.user.toString(),embeds:[embed('Welcome to your staff application','This is your **private application ticket**. The bot will ask '+STAFF_APPLICATION_QUESTIONS.length+' questions, one at a time. Select **Answer this question**, submit your reply, and the next question will appear. Your progress is saved as you go.\\n\\nOnly the designated application reviewers can access this ticket. Please be honest and detailed. Do not share passwords, login codes, private contact details or other sensitive information.',0x263b57)],allowedMentions:{users:[i.user.id]}});
       await sendStaffApplicationQuestion(channel,app.id,0);
       return i.reply({content:'Your private staff application ticket is ready: '+channel+'. Answer each question there to continue.',ephemeral:true});
     } catch(error) {
@@ -707,8 +718,8 @@ Your completed application goes to the private staff review channel. Shortlisted
     const allowedStatuses=['REVIEWING','INTERVIEW','ON_HOLD','APPROVED','DECLINED'];
     if(!allowedStatuses.includes(nextStatus)) return i.reply({content:'That review action is not valid.',ephemeral:true});
     const settings=await getSettings(i.guildId);
-    const isStaff=i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)||i.memberPermissions?.has(PermissionFlagsBits.Administrator)||i.member?.roles?.cache?.has('1587750613263847445')||Object.values(settings.roles||{}).filter(Boolean).some(id=>i.member?.roles?.cache?.has(id));
-    if(!isStaff) return i.reply({content:'Only authorised staff can review applications.',ephemeral:true});
+    const isReviewer=i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)||i.memberPermissions?.has(PermissionFlagsBits.Administrator)||STAFF_APPLICATION_REVIEWER_ROLE_IDS.some(id=>i.member?.roles?.cache?.has(id));
+    if(!isReviewer) return i.reply({content:'Only the designated application reviewers can review staff applications.',ephemeral:true});
     const {data:app,error}=await supabase.from('discord_staff_applications').update({status:nextStatus}).eq('id',applicationId).eq('guild_id',i.guildId).select('id,discord_user_id,position').maybeSingle();
     if(error) throw error;
     if(!app) return i.reply({content:'Application not found. It may already have been removed.',ephemeral:true});
@@ -964,23 +975,29 @@ Your completed application goes to the private staff review channel. Shortlisted
         const {error:saveError}=await supabase.from('discord_guild_settings').upsert({guild_id:i.guildId,settings:next,updated_by:i.user.id,updated_at:new Date().toISOString()},{onConflict:'guild_id'});
         if(saveError) throw saveError;
       }
-      const panel=embed('SolaceCore • Staff Applications',`**Make a difference in the SolaceCore community.**
+      const panel=embed('<:staff:1587772235517792378> SolaceCore • Staff Applications',`🧊 **Want to be part of the team?**
 
-We are looking for helpful, fair and dependable people who want to make the community welcoming and well-managed.
+We're looking for people who are helpful, fair and dependable — people who want to make SolaceCore a better place for everyone.
 
-**Who can apply?**
-• Friendly, respectful community members
-• People who communicate calmly and follow server rules
-• Applicants willing to learn, accept feedback and work as a team
-• Previous staff experience is welcome, but not required
+⭐ **Who can apply?**
+• Members who are respectful and active in the community
+• People who can stay calm and communicate clearly
+• Anyone willing to learn, work with the team and take feedback
+• New applicants are welcome — previous staff experience isn't required
 
-**What the application asks**
-A private, step-by-step ticket with 15 questions covering availability, experience, motivation, teamwork, confidentiality and practical moderation scenarios. Each answer is saved before the next question appears.
+📋 **What's in the application?**
+You'll get a private application ticket with **25 questions**, asked one at a time. Your answer is saved before the next question appears.
 
-**How selection works**
-**Submit → Staff review → Possible interview → Final decision**
+🛡️ **What we'll ask about**
+• Your experience, availability and reasons for applying
+• Teamwork, responsibility and communication
+• Realistic community and moderation situations
+• How you handle feedback, fairness and private information
 
-Applications are private. Please answer honestly and in detail. Never include passwords or private contact details. Applying does not guarantee a position.`,0x263b57).setFooter({text:'SolaceCore • Staff Applications • solacecore-staff-application-panel-v2'});
+🔎 **What happens after you apply?**
+**Submit → Management review → Possible interview → Final decision**
+
+Your application is private and only the designated application reviewers can access it. Be honest and give answers in your own words. Never share passwords, login codes or private contact details. Applying does not guarantee a position.`,0x263b57).setFooter({text:'SolaceCore • Staff Applications • solacecore-staff-application-panel-v3'});
       const rows=[new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId('sc_staff_apply_open').setLabel('Start Application').setStyle(ButtonStyle.Primary).setEmoji('🛡️'),
         new ButtonBuilder().setCustomId('sc_staff_apply_guidelines').setLabel('Guidelines & Process').setStyle(ButtonStyle.Secondary).setEmoji('📋')
@@ -1440,6 +1457,8 @@ async function ensureStaffPanelCategory() {
     {id:staffRole.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.EmbedLinks,PermissionFlagsBits.AttachFiles,PermissionFlagsBits.UseApplicationCommands]},
     {id:client.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.ManageChannels,PermissionFlagsBits.ManageMessages,PermissionFlagsBits.EmbedLinks]}
   ];
+  const applicationReviewerRoles=STAFF_APPLICATION_REVIEWER_ROLE_IDS.map(id=>guild.roles.cache.get(id)).filter(Boolean);
+  if(!applicationReviewerRoles.length) throw new Error('No designated staff application reviewer roles were found. Review channel permissions were not changed.');
   const definitions=[
     {key:'staffControlChannelId',name:'staff-command-centre',topic:'Private SolaceCore staff command centre and bot panel.'},
     {key:'staffApplicationsChannelId',name:'staff-applications-review',topic:'Private staff application review queue.'},
@@ -1449,13 +1468,20 @@ async function ensureStaffPanelCategory() {
   ];
   const settings=await getSettings(guildId);
   for(const definition of definitions) {
+    const permissions=definition.key==='staffApplicationsChannelId'
+      ? [
+          {id:guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},
+          ...applicationReviewerRoles.map(role=>({id:role.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.EmbedLinks,PermissionFlagsBits.AttachFiles]})),
+          {id:client.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.ManageChannels,PermissionFlagsBits.ManageMessages,PermissionFlagsBits.EmbedLinks]}
+        ]
+      : staffOverwrites;
     let channel=guild.channels.cache.find(c=>c.type===ChannelType.GuildText&&c.parentId===categoryId&&c.name===definition.name);
     if(!channel) channel=await guild.channels.create({
       name:definition.name,type:ChannelType.GuildText,parent:categoryId,topic:definition.topic,
-      permissionOverwrites:staffOverwrites,reason:'Create private SolaceCore staff panel channel'
+      permissionOverwrites:permissions,reason:'Create private SolaceCore staff panel channel'
     });
     else {
-      await channel.permissionOverwrites.set(staffOverwrites,'Enforce SolaceCore staff-only panel permissions');
+      await channel.permissionOverwrites.set(permissions,'Enforce SolaceCore staff-only panel permissions');
       if(channel.parentId!==categoryId) await channel.setParent(categoryId,{lockPermissions:false,reason:'Keep staff panel inside configured category'});
     }
     settings[definition.key]=channel.id;
