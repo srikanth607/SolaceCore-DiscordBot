@@ -733,7 +733,7 @@ async function syncBotHeartbeat() {
   if(error) throw error;
 }
 
-client.once('ready',async()=>{
+client.once('clientReady',async()=>{
   console.log(`[SolaceCore Discord] Online as ${client.user.tag}`);
   await syncBotHeartbeat().catch(e=>logError('heartbeat',e));
   setInterval(()=>syncBotHeartbeat().catch(e=>logError('heartbeat',e)),30000);
