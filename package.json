@@ -9,7 +9,8 @@
   "scripts": {
     "start": "node index.js",
     "check": "node --check index.js && node --check dashboard.js && node --check advanced-features.js && node --check public/dashboard.js",
-    "dashboard": "node dashboard.js"
+    "dashboard": "node dashboard.js",
+    "predashboard": "npm run check"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.89.0",
