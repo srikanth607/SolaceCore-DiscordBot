@@ -436,7 +436,7 @@ async function handleInteraction(i) {
     const {data:ticket,error}=await supabase.from('discord_tickets').select('*').eq('channel_id',i.channelId).eq('status','OPEN').maybeSingle();
     if(error) throw error;
     if(!ticket) return i.reply({content:'This ticket is already closed.',ephemeral:true});
-    if(ticket.opener_user_id!==i.user.id&&!i.memberPermissions?.has(PermissionFlagsBits.ManageChannels))
+    if(ticket.opener_user_id!==i.user.id&&!await canManageTicket(i))
       return i.reply({content:'Only the ticket opener or support staff can close this ticket.',ephemeral:true});
     const modal=new ModalBuilder().setCustomId('solace_ticket_close_modal').setTitle('Close support ticket');
     const field=new TextInputBuilder().setCustomId('reason').setLabel('Closing reason (optional)').setStyle(TextInputStyle.Paragraph).setRequired(false).setMaxLength(500).setPlaceholder('Issue resolved, duplicate, no response…');
@@ -447,7 +447,7 @@ async function handleInteraction(i) {
     const {data:ticket,error}=await supabase.from('discord_tickets').select('*').eq('channel_id',i.channelId).eq('status','OPEN').maybeSingle();
     if(error) throw error;
     if(!ticket) return i.reply({content:'This ticket is already closed.',ephemeral:true});
-    if(ticket.opener_user_id!==i.user.id&&!i.memberPermissions?.has(PermissionFlagsBits.ManageChannels))
+    if(ticket.opener_user_id!==i.user.id&&!await canManageTicket(i))
       return i.reply({content:'Only the ticket opener or support staff can close this ticket.',ephemeral:true});
     const reason=clean(i.fields.getTextInputValue('reason')||'No reason provided',500);
     const {error:closeError}=await supabase.from('discord_tickets').update({status:'CLOSED',closed_by:i.user.id,closed_at:new Date().toISOString(),close_reason:reason}).eq('channel_id',i.channelId);
