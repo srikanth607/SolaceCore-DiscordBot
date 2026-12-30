@@ -494,6 +494,32 @@ async function createTicket(interaction, topic, category='general') {
   const {error}=await supabase.from('discord_tickets').insert({guild_id:interaction.guildId,channel_id:channel.id,opener_user_id:interaction.user.id,opener_tag:interaction.user.tag,category});
   if(error) throw error;
   await syncTicketChannelMeta(channel,{status:'OPEN',priority:'NORMAL',category,claimed_by:null});
+  const ticketPanelEmbed=embed('🎫 Support Ticket',
+    '**Opened by:** '+interaction.user+'\\n**Topic:** '+clean(topic,100)+'\\n**Category:** '+clean(category,80)+'\\n**Status:** 🟢 OPEN\\n**Priority:** 🔵 Normal\\n**Claimed by:** Not claimed\\n\\nPlease describe your issue clearly and include relevant screenshots or error messages. A staff member will respond here. Never share passwords, login codes or payment details.');
+  const ticketControls=new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('solace_ticket_claim').setLabel('Claim').setEmoji('🙋').setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId('solace_ticket_details').setLabel('Details').setEmoji('📋').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('solace_ticket_rename').setLabel('Rename').setEmoji('✏️').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('solace_ticket_request_staff').setLabel('Request Staff').setEmoji('🔔').setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId('solace_ticket_add_member').setLabel('Add Member').setEmoji('➕').setStyle(ButtonStyle.Secondary)
+  );
+  const priorityMenu=new ActionRowBuilder().addComponents(
+    new StringSelectMenuBuilder().setCustomId('solace_ticket_priority').setPlaceholder('Set ticket priority (staff only)').addOptions(
+      {label:'Low',value:'LOW',emoji:'🟢'},
+      {label:'Normal',value:'NORMAL',emoji:'🔵'},
+      {label:'High',value:'HIGH',emoji:'🟠'},
+      {label:'Urgent',value:'URGENT',emoji:'🔴'}
+    )
+  );
+  const closeControls=new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('solace_ticket_close').setLabel('Close Ticket').setEmoji('🔒').setStyle(ButtonStyle.Danger)
+  );
+  await channel.send({
+    content:interaction.user.toString(),
+    embeds:[ticketPanelEmbed],
+    components:[ticketControls,priorityMenu,closeControls],
+    allowedMentions:{users:[interaction.user.id]}
+  });
       return i.reply({ephemeral:true,embeds:[embed('🎫 Ticket Details','**Opened by:** <@'+ticket.opener_user_id+'>\n**Category:** '+clean(ticket.category,100)+'\n**Priority:** '+ticketPriorityLabel(ticket.priority)+'\n**Claimed by:** '+(ticket.claimed_by?'<@'+ticket.claimed_by+'>':'Not claimed')+'\n**Created:** '+(ticket.created_at?new Date(ticket.created_at).toUTCString():'Unknown')+'\n**Status:** '+clean(ticket.status||'OPEN',20))]});
   return interaction.reply({content:`Your private ticket is ready: ${channel}`,ephemeral:true});
 }
