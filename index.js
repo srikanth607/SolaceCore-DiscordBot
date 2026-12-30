@@ -1166,16 +1166,16 @@ async function ensureStaffPanelCategory() {
   const marker='solacecore-staff-control-panel-v1';
   const existing=[...recent.values()].find(m=>m.author.id===client.user.id&&m.embeds.some(e=>e.footer?.text?.includes(marker)));
   const panel=embed('SolaceCore • Staff Control Centre',
-    '**Private staff workspace**\\n\\n'+
-    '• **Staff applications:** review new staff applications in <#'+settings.staffApplicationsChannelId+'>.\\n'+
-    '• **Partnerships:** review partner requests in <#'+settings.partnerReviewChannelId+'>.\\n'+
-    '• **Community reports:** review routed reports in <#'+settings.reportReviewChannelId+'>.\\n'+
-    '• **Staff coordination:** handovers and internal discussion in <#'+settings.staffNotesChannelId+'>.\\n\\n'+
-    '**Useful commands**\\n'+
-    '`/config` — view configured channels\\n'+
-    '`/staff-application-panel` — publish the public staff application panel\\n'+
-    '`/partner-panel` — publish the public partnership panel\\n'+
-    '`/partner-list` — view approved partners\\n'+
+    '**Private staff workspace**\n\n'+
+    '• **Staff applications:** review new staff applications in <#'+settings.staffApplicationsChannelId+'>.\n'+
+    '• **Partnerships:** review partner requests in <#'+settings.partnerReviewChannelId+'>.\n'+
+    '• **Community reports:** review routed reports in <#'+settings.reportReviewChannelId+'>.\n'+
+    '• **Staff coordination:** handovers and internal discussion in <#'+settings.staffNotesChannelId+'>.\n\n'+
+    '**Useful commands**\n'+
+    '`/config` — view configured channels\n'+
+    '`/staff-application-panel` — publish the public staff application panel\n'+
+    '`/partner-panel` — publish the public partnership panel\n'+
+    '`/partner-list` — view approved partners\n'+
     '`/partner-stats` — partnership overview',
     0x263b57).setFooter({text:'SolaceCore • One Community. One Experience. • '+marker});
   if(existing) await existing.edit({embeds:[panel],components:[],allowedMentions:{parse:[]}});
