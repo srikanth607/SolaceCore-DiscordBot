@@ -786,6 +786,9 @@ client.once('clientReady',async()=>{
   setInterval(()=>syncBotHeartbeat().catch(e=>logError('heartbeat',e)),30000);
   try { const rest=new REST({version:'10'}).setToken(env.DISCORD_BOT_TOKEN); await rest.put(Routes.applicationGuildCommands(client.user.id,guildId),{body:commands}); console.log('[SolaceCore Discord] Guild slash commands registered.'); }
   catch(e){logError('register commands',e);}
+  await ensureTicketPanel().catch(e=>logError('ticket panel setup',e));
+  await syncLeaderboardPost().catch(e=>logError('leaderboard sync',e));
+  setInterval(()=>syncLeaderboardPost().catch(e=>logError('leaderboard sync',e)),300000);
   await postEventMirror().catch(e=>logError('event sync',e));
   await processEventDeletionQueue().catch(e=>logError('event deletion queue',e));
   setInterval(()=>processEventDeletionQueue().catch(e=>logError('event deletion queue',e)),15000);
