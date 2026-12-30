@@ -1137,7 +1137,8 @@ async function ensureStaffPanelCategory() {
   if(!staffRole) throw new Error('Configured staff role is missing: '+configuredStaffRoleId);
   const staffOverwrites=[
     {id:guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},
-    {id:staffRole.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.EmbedLinks,PermissionFlagsBits.AttachFiles,PermissionFlagsBits.UseApplicationCommands]}
+    {id:staffRole.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.EmbedLinks,PermissionFlagsBits.AttachFiles,PermissionFlagsBits.UseApplicationCommands]},
+    {id:client.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.ManageChannels,PermissionFlagsBits.ManageMessages,PermissionFlagsBits.EmbedLinks]}
   ];
   const definitions=[
     {key:'staffControlChannelId',name:'staff-command-centre',topic:'Private SolaceCore staff command centre and bot panel.'},
