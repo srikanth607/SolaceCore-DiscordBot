@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, createHash } from 'node:crypto';
 import express from 'express';
 import session from 'express-session';
 import helmet from 'helmet';
@@ -66,6 +66,73 @@ async function processEventDeletionQueue(){
  }finally{eventDeletionPollRunning=false;}
 }
 
+let eventMirrorRunning=false;
+let eventChannelCache={id:null,checkedAt:0};
+async function resolveEventChannel(){
+ if(env.DISCORD_EVENT_CHANNEL_ID)return env.DISCORD_EVENT_CHANNEL_ID;
+ if(eventChannelCache.checkedAt>Date.now()-60000)return eventChannelCache.id;
+ const channels=await discord('/guilds/'+guildId+'/channels');
+ const textChannels=channels.filter(x=>x.type===0||x.type===5);
+ const channel=textChannels.find(x=>String(x.name).toLowerCase()==='events')
+   ||textChannels.find(x=>String(x.name).toLowerCase().includes('event'));
+ eventChannelCache={id:channel?.id||null,checkedAt:Date.now()};
+ return eventChannelCache.id;
+}
+async function processEventMirror(){
+ if(!supabase||!botToken||!guildId||eventMirrorRunning)return;
+ eventMirrorRunning=true;
+ try{
+  const channelId=await resolveEventChannel();
+  if(!channelId)return;
+  const {data:events,error}=await supabase.from('server_events').select('id,title,description,category,status,starts_at,ends_at,location,host_name,teams_enabled,registration_required,capacity,featured,postponed_until').order('starts_at',{ascending:true,nullsFirst:false}).limit(1000);
+  if(error)throw error;
+  for(const event of events||[]){
+   const status=String(event.status||'SCHEDULED').toUpperCase();
+   if(status==='CANCELLED'||status==='CANCELED')continue;
+   const start=event.postponed_until||event.starts_at;
+   const startMs=start?new Date(start).getTime():null;
+   const endMs=event.ends_at?new Date(event.ends_at).getTime():null;
+   const ended=['COMPLETED','ENDED','FINISHED'].includes(status)||(endMs&&endMs<=Date.now());
+   const live=!ended&&(status==='LIVE'||(startMs&&startMs<=Date.now()));
+   const embed={
+    title:safe(event.title,256)||'SolaceCore Event',
+    description:(safe(event.description,3500)||'Event details on the SolaceCore website.')+'\n\n[View SolaceCore events]('+env.SOLACE_WEBSITE_URL?.replace(/\\/$/,'')+'/#events)',
+    color:ended?0x788797:live?0x39c987:0x67d5ff,
+    fields:[
+     {name:'Status',value:ended?'COMPLETED':live?'LIVE':'SCHEDULED',inline:true},
+     {name:'Category',value:safe(event.category||'COMMUNITY',60),inline:true},
+     {name:'Teams',value:event.teams_enabled?'Enabled':'Disabled',inline:true},
+     {name:'Registration',value:event.registration_required?'Required':'Open',inline:true},
+     ...(start?[{name:'Starts',value:'<t:'+Math.floor(new Date(start).getTime()/1000)+':F>',inline:true}]:[]),
+     ...(event.ends_at?[{name:'Ends',value:'<t:'+Math.floor(new Date(event.ends_at).getTime()/1000)+':F>',inline:true}]:[]),
+     ...(event.host_name?[{name:'Host',value:safe(event.host_name,200),inline:true}]:[]),
+     ...(event.location?[{name:'Location',value:safe(event.location,200),inline:true}]:[])
+    ],
+    footer:{text:'SolaceCore • One Community. One Experience.'},
+    timestamp:new Date().toISOString()
+   };
+   const hash=createHash('sha256').update(JSON.stringify({event,live,ended,channelId})).digest('hex');
+   const {data:old,error:oldError}=await supabase.from('discord_event_messages').select('discord_channel_id,discord_message_id,content_hash').eq('event_id',event.id).maybeSingle();
+   if(oldError)throw oldError;
+   if(old?.content_hash===hash&&old.discord_channel_id===channelId)continue;
+   let messageId=old?.discord_message_id;
+   if(messageId&&old.discord_channel_id===channelId){
+    try{await discord('/channels/'+channelId+'/messages/'+messageId,{method:'PATCH',body:JSON.stringify({embeds:[embed],content:live?'🟢 Event is live':ended?'🏁 Event completed':'📢 New / updated SolaceCore event',allowed_mentions:{parse:[]}})});}
+    catch(error){if(!/unknown message/i.test(error.message))throw error;messageId=null;}
+   }else messageId=null;
+   if(!messageId){
+    const created=await discord('/channels/'+channelId+'/messages',{method:'POST',body:JSON.stringify({embeds:[embed],content:live?'🟢 Event is live':ended?'🏁 Event completed':'📢 New SolaceCore event',allowed_mentions:{parse:[]}})});
+    messageId=created.id;
+   }
+   if(messageId){
+    const {error:saveError}=await supabase.from('discord_event_messages').upsert({event_id:event.id,discord_channel_id:channelId,discord_message_id:messageId,content_hash:hash,last_status:status,updated_at:new Date().toISOString()},{onConflict:'event_id'});
+    if(saveError)throw saveError;
+   }
+  }
+ }catch(error){console.error('[Discord event mirror]',error.message);}
+ finally{eventMirrorRunning=false;}
+}
+
 async function staffCheck(accessToken){
  const [user,roles]=await Promise.all([
   fetch('https://discord.com/api/users/@me',{headers:{Authorization:'Bearer '+accessToken}}).then(r=>r.json()),
@@ -105,3 +172,5 @@ function cryptoRandom(){return randomBytes(24).toString('hex');}
 const port=Number(env.PORT||10000);app.listen(port,'0.0.0.0',()=>console.log('[SolaceCore Discord Control] listening on '+port));
 processEventDeletionQueue().catch(error=>console.error('[Discord deletion] queue poll failed:',error.message));
 setInterval(()=>processEventDeletionQueue().catch(error=>console.error('[Discord deletion] queue poll failed:',error.message)),15000);
+processEventMirror().catch(error=>console.error('[Discord event mirror] initial sync failed:',error.message));
+setInterval(()=>processEventMirror().catch(error=>console.error('[Discord event mirror] sync failed:',error.message)),15000);
