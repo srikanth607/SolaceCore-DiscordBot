@@ -204,14 +204,28 @@ Want your Discord community to become an official SolaceCore partner? Submit an 
       if(updateError)throw updateError;
       if(!updated)return i.followUp({content:'This application was already reviewed.',ephemeral:true});
       if(approve) {
-        const feature=card('🌟 Official SolaceCore Partner: '+safe(updated.server_name,80),'This community has been accepted as an official SolaceCore partner.');
-        feature.addFields(
-          {name:'Community',value:safe(updated.server_name,80),inline:true},
-          {name:'Partnership status',value:'Official SolaceCore Partner',inline:true},
-          {name:'About',value:safe(updated.description,950),inline:false},
-          {name:'Join their community',value:safe(updated.invite_url,300),inline:false},
-          {name:'Next review',value:'<t:'+Math.floor((Date.now()+90*86400000)/1000)+':D>',inline:true}
-        );
+        const cleanPartnerText=(value,max=900)=>{
+          const text=String(value??'').replace(/\\\\n/g,' ').replace(/[\\r\\n\\t]+/g,' ').replace(/\\s{2,}/g,' ').trim();
+          return text.slice(0,max)||'Not provided.';
+        };
+        const serverName=cleanPartnerText(updated.server_name,80);
+        const invite=String(updated.invite_url??'').trim();
+        const nextReview=Math.floor((Date.now()+90*86400000)/1000);
+        const feature=new EmbedBuilder()
+          .setColor(0x67d5ff)
+          .setAuthor({name:'SOLACECORE  •  PARTNER NETWORK'})
+          .setTitle('🌟  '+serverName)
+          .setDescription('**OFFICIAL SOLACECORE PARTNER**\\n\\n'+
+            'A new community has joined the SolaceCore partner network. Check them out and show their community some support.\\n\\n'+
+            (invite?'[ **JOIN THE COMMUNITY** ]('+invite+')':'*Community invite unavailable.*'))
+          .addFields(
+            {name:'ABOUT THE COMMUNITY',value:cleanPartnerText(updated.description,900),inline:false},
+            {name:'COMMUNITY PERKS & ACTIVITY',value:cleanPartnerText(updated.community_activity,900),inline:false},
+            {name:'PARTNERSHIP GOAL',value:cleanPartnerText(updated.partnership_goals,500),inline:false},
+            {name:'NEXT PARTNER REVIEW',value:'<t:'+nextReview+':D>  •  <t:'+nextReview+':R>',inline:true}
+          )
+          .setFooter({text:'SolaceCore Partner Network  •  One Community. One Experience.'})
+          .setTimestamp();
         const msg=await channel.send({embeds:[feature],allowedMentions:{parse:[]}});
         await supabase.from('discord_partners').update({announcement_message_id:msg.id}).eq('id',id);
       }
