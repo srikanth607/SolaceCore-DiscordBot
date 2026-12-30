@@ -495,7 +495,7 @@ async function createTicket(interaction, topic, category='general') {
   if(error) throw error;
   await syncTicketChannelMeta(channel,{status:'OPEN',priority:'NORMAL',category,claimed_by:null});
   const ticketPanelEmbed=embed('🎫 Support Ticket',
-    '**Opened by:** '+interaction.user+'\\n**Topic:** '+clean(topic,100)+'\\n**Category:** '+clean(category,80)+'\\n**Status:** 🟢 OPEN\\n**Priority:** 🔵 Normal\\n**Claimed by:** Not claimed\\n\\nPlease describe your issue clearly and include relevant screenshots or error messages. A staff member will respond here. Never share passwords, login codes or payment details.');
+    '**Opened by:** '+interaction.user+'\n**Topic:** '+clean(topic,100)+'\n**Category:** '+clean(category,80)+'\n**Status:** 🟢 OPEN\n**Priority:** 🔵 Normal\n**Claimed by:** Not claimed\n\nPlease describe your issue clearly and include relevant screenshots or error messages. A staff member will respond here. Never share passwords, login codes or payment details.');
   const ticketControls=new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId('solace_ticket_claim').setLabel('Claim').setEmoji('🙋').setStyle(ButtonStyle.Success),
     new ButtonBuilder().setCustomId('solace_ticket_details').setLabel('Details').setEmoji('📋').setStyle(ButtonStyle.Secondary),
