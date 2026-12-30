@@ -46,12 +46,13 @@ const commands = [
   new SlashCommandBuilder().setName('suggest').setDescription('Submit a community suggestion').addStringOption(o=>o.setName('idea').setDescription('Your suggestion').setRequired(true)),
   new SlashCommandBuilder().setName('poll').setDescription('Create a community poll').addStringOption(o=>o.setName('question').setDescription('Poll question').setRequired(true)).addStringOption(o=>o.setName('option1').setDescription('First option').setRequired(true)).addStringOption(o=>o.setName('option2').setDescription('Second option').setRequired(true)),
   new SlashCommandBuilder().setName('announce').setDescription('Publish a Discord announcement').addStringOption(o=>o.setName('message').setDescription('Announcement text').setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
-  new SlashCommandBuilder().setName('warn').setDescription('Record a Discord warning').addUserOption(o=>o.setName('member').setDescription('Member').setRequired(true)).addStringOption(o=>o.setName('reason').setDescription('Reason').setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers),
-  new SlashCommandBuilder().setName('timeout').setDescription('Timeout a member').addUserOption(o=>o.setName('member').setDescription('Member').setRequired(true)).addIntegerOption(o=>o.setName('minutes').setDescription('Duration in minutes').setMinValue(1).setMaxValue(40320).setRequired(true)).addStringOption(o=>o.setName('reason').setDescription('Reason').setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers),
-  new SlashCommandBuilder().setName('kick').setDescription('Kick a member').addUserOption(o=>o.setName('member').setDescription('Member').setRequired(true)).addStringOption(o=>o.setName('reason').setDescription('Reason').setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.KickMembers),
-  new SlashCommandBuilder().setName('ban').setDescription('Ban a member').addUserOption(o=>o.setName('member').setDescription('Member').setRequired(true)).addStringOption(o=>o.setName('reason').setDescription('Reason').setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.BanMembers),
+  new SlashCommandBuilder().setName('warn').setDescription('Request a staff-reviewed warning').addUserOption(o=>o.setName('member').setDescription('Member').setRequired(true)).addStringOption(o=>o.setName('reason').setDescription('Reason').setRequired(true)).addStringOption(o=>o.setName('evidence').setDescription('Evidence links or context (optional)').setMaxLength(500).setRequired(false)).setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers),
+  new SlashCommandBuilder().setName('timeout').setDescription('Request a staff-reviewed timeout').addUserOption(o=>o.setName('member').setDescription('Member').setRequired(true)).addIntegerOption(o=>o.setName('minutes').setDescription('Duration in minutes').setMinValue(1).setMaxValue(40320).setRequired(true)).addStringOption(o=>o.setName('reason').setDescription('Reason').setRequired(true)).addStringOption(o=>o.setName('evidence').setDescription('Evidence links or context (optional)').setMaxLength(500).setRequired(false)).setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers),
+  new SlashCommandBuilder().setName('kick').setDescription('Request a staff-reviewed kick').addUserOption(o=>o.setName('member').setDescription('Member').setRequired(true)).addStringOption(o=>o.setName('reason').setDescription('Reason').setRequired(true)).addStringOption(o=>o.setName('evidence').setDescription('Evidence links or context (optional)').setMaxLength(500).setRequired(false)).setDefaultMemberPermissions(PermissionFlagsBits.KickMembers),
+  new SlashCommandBuilder().setName('ban').setDescription('Request a staff-reviewed member ban').addUserOption(o=>o.setName('member').setDescription('Member').setRequired(true)).addStringOption(o=>o.setName('reason').setDescription('Reason').setRequired(true)).addIntegerOption(o=>o.setName('delete_message_days').setDescription('Delete recent message history (0–7 days)').setMinValue(0).setMaxValue(7).setRequired(false)).addStringOption(o=>o.setName('evidence').setDescription('Evidence links or context (optional)').setMaxLength(500).setRequired(false)).setDefaultMemberPermissions(PermissionFlagsBits.BanMembers),
   new SlashCommandBuilder().setName('automod').setDescription('Configure basic invite and link filters').addBooleanOption(o=>o.setName('enabled').setDescription('Enable or disable automatic filters').setRequired(false)).addBooleanOption(o=>o.setName('block_invites').setDescription('Remove unapproved Discord invites').setRequired(false)).addIntegerOption(o=>o.setName('max_links').setDescription('Maximum links allowed in one message (0 disables link limit)').setMinValue(0).setMaxValue(10).setRequired(false)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder().setName('config').setDescription('Show configured SolaceCore Discord channels').setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+  new SlashCommandBuilder().setName('mod-history').setDescription('View recent moderation cases for a member').addUserOption(o=>o.setName('member').setDescription('Member to inspect').setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder().setName('leaderboard').setDescription('Show the Solace community XP leaderboard'),
   new SlashCommandBuilder().setName('staff-application-panel').setDescription('Post the public staff application panel').addChannelOption(o=>o.setName('channel').setDescription('Public channel for applications').addChannelTypes(ChannelType.GuildText).setRequired(true)).addChannelOption(o=>o.setName('review_channel').setDescription('Private staff channel for new applications').addChannelTypes(ChannelType.GuildText).setRequired(false)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder().setName('apply').setDescription('Submit a staff application').addStringOption(o=>o.setName('position').setDescription('Role you are applying for').setRequired(true)).addStringOption(o=>o.setName('minecraft_username').setDescription('Your Minecraft username').setRequired(true)).addStringOption(o=>o.setName('answers').setDescription('Why you want to join staff and relevant experience').setRequired(true)),
@@ -106,6 +107,161 @@ async function audit(interaction, action, target, reason, duration=null) {
     moderator_user_id:interaction.user.id,moderator_tag:interaction.user.tag,
     action,reason:clean(reason,1000),duration_seconds:duration
   }); if(error) logError('moderation audit',error);
+}
+async function isModerationReviewer(interaction, settings) {
+  const member=interaction.member;
+  if(interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)||interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) return true;
+  const roleIds=[...new Set([
+    ...Object.values(settings?.roles||{}).filter(Boolean),
+    ...(Array.isArray(settings?.moderationReviewerRoleIds)?settings.moderationReviewerRoleIds:[])
+  ])];
+  return Boolean(member?.roles?.cache?.some(role=>roleIds.includes(role.id)));
+}
+async function requestModerationCase(interaction, action, target, reason, durationSeconds=null, evidence='', deleteMessageSeconds=0) {
+  await interaction.deferReply({ephemeral:true});
+  const settings=await getSettings(interaction.guildId);
+  const requiredPermission=action==='BAN'?PermissionFlagsBits.BanMembers:action==='KICK'?PermissionFlagsBits.KickMembers:PermissionFlagsBits.ModerateMembers;
+  if(!interaction.memberPermissions?.has(requiredPermission)&&!interaction.memberPermissions?.has(PermissionFlagsBits.Administrator))
+    return interaction.editReply({content:'You do not have the Discord permission required to request this action.'});
+  if(target.bot||target.id===interaction.user.id) return interaction.editReply({content:'You cannot submit a moderation case against yourself or a bot.'});
+  const targetMember=await interaction.guild.members.fetch(target.id).catch(()=>null);
+  if(action!=='BAN'&&!targetMember) return interaction.editReply({content:'That member is no longer in this server. This action needs a current server member.'});
+  if(targetMember) {
+    const actor=await interaction.guild.members.fetch(interaction.user.id);
+    const botMember=interaction.guild.members.me;
+    if(targetMember.id===interaction.guild.ownerId) return interaction.editReply({content:'The server owner cannot be targeted by this workflow.'});
+    if(targetMember.roles.highest.position>=actor.roles.highest.position&&!actor.permissions.has(PermissionFlagsBits.Administrator))
+      return interaction.editReply({content:'Your highest role must be above the target member’s highest role.'});
+    if(targetMember.roles.highest.position>=botMember.roles.highest.position)
+      return interaction.editReply({content:'The SolaceCore bot role must be above the target member’s highest role.'});
+  }
+  const parentId=settings.moderationTicketCategoryId||settings.ticketCategoryId||'1587777792353771570';
+  const parent=await interaction.guild.channels.fetch(parentId).catch(()=>null);
+  if(!parent||parent.type!==ChannelType.GuildCategory) return interaction.editReply({content:'The moderation ticket category is unavailable. Please contact an administrator.'});
+  const reviewId=settings.modLogChannelId;
+  const review=reviewId?await interaction.guild.channels.fetch(reviewId).catch(()=>null):null;
+  if(!review?.isTextBased()||typeof review.send!=='function') return interaction.editReply({content:'The moderation review channel is not configured or is unavailable.'});
+  const staffRoleIds=[...new Set([
+    ...Object.values(settings.roles||{}).filter(Boolean),
+    ...(Array.isArray(settings.moderationReviewerRoleIds)?settings.moderationReviewerRoleIds:[])
+  ])].filter(id=>interaction.guild.roles.cache.has(id));
+  const safeName=(target.username||target.id).toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,18)||target.id.slice(-6);
+  const caseInsert=await supabase.from('discord_moderation_cases').insert({
+    guild_id:interaction.guildId,target_user_id:target.id,target_tag:target.tag,
+    requested_by:interaction.user.id,requested_by_tag:interaction.user.tag,
+    action,reason:clean(reason,1000),duration_seconds:durationSeconds,
+    delete_message_seconds:deleteMessageSeconds,
+    evidence:evidence?[{text:clean(evidence,500),added_by:interaction.user.id,added_at:new Date().toISOString()}]:[]
+  }).select('id').single();
+  if(caseInsert.error) throw caseInsert.error;
+  const caseId=caseInsert.data.id;
+  let ticket=null;
+  try {
+    ticket=await interaction.guild.channels.create({
+      name:('mod-'+action.toLowerCase()+'-'+safeName).slice(0,95),
+      type:ChannelType.GuildText,parent:parent.id,
+      topic:'SolaceCore Moderation Case | PENDING | '+caseId,
+      permissionOverwrites:[
+        {id:interaction.guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},
+        {id:target.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.AttachFiles]},
+        {id:interaction.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.AttachFiles]},
+        ...staffRoleIds.map(id=>({id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.EmbedLinks,PermissionFlagsBits.AttachFiles]})),
+        {id:interaction.client.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.ManageChannels,PermissionFlagsBits.EmbedLinks]}
+      ],
+      reason:'Open private moderation review case '+caseId
+    });
+    const {error:ticketUpdateError}=await supabase.from('discord_moderation_cases').update({ticket_channel_id:ticket.id,review_channel_id:review.id,updated_at:new Date().toISOString()}).eq('id',caseId);
+    if(ticketUpdateError) throw ticketUpdateError;
+    const durationText=durationSeconds?'\n**Requested duration:** '+Math.round(durationSeconds/60)+' minute(s)':'';
+    const details='**Case ID:** `'+caseId+'`\n**Member:** <@'+target.id+'> (`'+target.tag+'`)\n**Requested by:** '+interaction.user+'\n**Action requested:** **'+action+'**\n**Reason:** '+clean(reason,1000)+durationText+'\n**Evidence / context:** '+(evidence?clean(evidence,500):'Not supplied')+'\n\n**Status:** 🟠 PENDING — no action has been applied. A reviewer must approve or deny this request.';
+    const controls=new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('sc_mod_approve_'+caseId).setLabel('Approve action').setEmoji('✅').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId('sc_mod_deny_'+caseId).setLabel('Deny request').setEmoji('✖️').setStyle(ButtonStyle.Danger),
+      new ButtonBuilder().setCustomId('sc_mod_note_'+caseId).setLabel('Add staff note').setEmoji('📝').setStyle(ButtonStyle.Secondary)
+    );
+    await ticket.send({content:'<@'+target.id+'> <@'+interaction.user.id+'>',embeds:[embed('SolaceCore • Moderation Case',details,0xe0a13a)],components:[controls],allowedMentions:{users:[target.id,interaction.user.id]}});
+    const reviewMessage=await review.send({embeds:[embed('🛡️ Moderation approval required',details+'\n\n**Private case ticket:** <#'+ticket.id+'>',0xe0a13a)],components:[controls],allowedMentions:{users:[target.id,interaction.user.id]}});
+    const {error:messageUpdateError}=await supabase.from('discord_moderation_cases').update({review_message_id:reviewMessage.id,updated_at:new Date().toISOString()}).eq('id',caseId);
+    if(messageUpdateError) throw messageUpdateError;
+    await target.send({embeds:[embed('SolaceCore • Moderation review opened','A staff member has submitted a **'+action.toLowerCase()+'** request involving your account. It is **pending review** and no action has been taken.\n\n**Reason:** '+clean(reason,700)+'\n**Case ID:** `'+caseId+'`\n\nYou can discuss the report in the private case ticket if you still have access to the server.',0xe0a13a)]}).catch(()=>{});
+    return interaction.editReply({content:'Moderation case submitted for review. No action has been applied. Case: `'+caseId+'` • Private ticket: '+ticket});
+  } catch(error) {
+    await supabase.from('discord_moderation_cases').update({status:'FAILED',decision_note:'Case setup failed: '+clean(error?.message||error,500),updated_at:new Date().toISOString()}).eq('id',caseId);
+    if(ticket) await ticket.delete('Rollback incomplete moderation case setup').catch(()=>{});
+    throw error;
+  }
+}
+async function decideModerationCase(interaction, caseId, approve, note='') {
+  const settings=await getSettings(interaction.guildId);
+  if(!await isModerationReviewer(interaction,settings)) return interaction.reply({content:'Only designated moderation reviewers can decide this case.',ephemeral:true});
+  const {data:caseRow,error:readError}=await supabase.from('discord_moderation_cases').select('*').eq('id',caseId).eq('guild_id',interaction.guildId).maybeSingle();
+  if(readError) throw readError;
+  if(!caseRow||caseRow.status!=='PENDING') return interaction.reply({content:'This case is not pending. It may already have been decided.',ephemeral:true});
+  if(caseRow.requested_by===interaction.user.id) return interaction.reply({content:'A moderator cannot approve or deny their own request. Another authorised reviewer must decide it.',ephemeral:true});
+  await interaction.deferUpdate();
+  let finalStatus=approve?'APPROVED':'DENIED',failure='';
+  const target=await interaction.client.users.fetch(caseRow.target_user_id).catch(()=>null);
+  if(approve) {
+    try {
+      const member=await interaction.guild.members.fetch(caseRow.target_user_id).catch(()=>null);
+      const botMember=interaction.guild.members.me;
+      if(caseRow.action!=='BAN'&&!member) throw new Error('The target is no longer in the server; the action was not applied.');
+      if(member&&member.roles.highest.position>=botMember.roles.highest.position) throw new Error('The bot role is not above the target member; the action was not applied.');
+      if(caseRow.action==='WARN') {
+        // A warning is recorded only after approval; it does not change Discord permissions.
+      } else if(caseRow.action==='TIMEOUT') {
+        if(!botMember.permissions.has(PermissionFlagsBits.ModerateMembers)) throw new Error('The bot is missing Moderate Members permission.');
+        await member.timeout(Number(caseRow.duration_seconds)*1000,caseRow.reason);
+      } else if(caseRow.action==='KICK') {
+        if(!botMember.permissions.has(PermissionFlagsBits.KickMembers)) throw new Error('The bot is missing Kick Members permission.');
+        await member.kick('Approved moderation case '+caseId+': '+caseRow.reason);
+      } else if(caseRow.action==='BAN') {
+        if(!botMember.permissions.has(PermissionFlagsBits.BanMembers)) throw new Error('The bot is missing Ban Members permission.');
+        await interaction.guild.members.ban(caseRow.target_user_id,{deleteMessageSeconds:Number(caseRow.delete_message_seconds||0),reason:'Approved moderation case '+caseId+': '+caseRow.reason});
+      } else throw new Error('Unknown moderation action.');
+    } catch(error) {
+      finalStatus='FAILED';
+      failure=clean(error?.message||error,500);
+    }
+  }
+  const decidedAt=new Date().toISOString();
+  const update={status:finalStatus,reviewed_by:interaction.user.id,reviewed_by_tag:interaction.user.tag,decision_note:clean(note||failure,1000),decided_at:decidedAt,updated_at:decidedAt,...(finalStatus==='APPROVED'?{executed_at:decidedAt}:{})};
+  const {data:updated,error:updateError}=await supabase.from('discord_moderation_cases').update(update).eq('id',caseId).eq('status','PENDING').select('id').maybeSingle();
+  if(updateError) throw updateError;
+  if(!updated) return interaction.followUp({content:'Another reviewer changed this case first. No duplicate decision was recorded.',ephemeral:true});
+  if(finalStatus==='APPROVED') {
+    const {error:logError}=await supabase.from('discord_moderation_logs').insert({
+      guild_id:interaction.guildId,target_user_id:caseRow.target_user_id,target_tag:caseRow.target_tag,
+      moderator_user_id:caseRow.requested_by,moderator_tag:caseRow.requested_by_tag,
+      action:caseRow.action,reason:caseRow.reason,duration_seconds:caseRow.duration_seconds
+    });
+    if(logError) logError('moderation log insert',logError);
+  }
+  const statusText=finalStatus==='APPROVED'?'APPROVED — action applied':finalStatus==='DENIED'?'DENIED — no action applied':'FAILED — action not applied';
+  const updatedEmbed=embed('SolaceCore • Moderation Case • '+finalStatus,
+    '**Case ID:** `'+caseId+'`\n**Member:** <@'+caseRow.target_user_id+'>\n**Action:** '+caseRow.action+'\n**Requested by:** <@'+caseRow.requested_by+'>\n**Reviewed by:** '+interaction.user+'\n**Reason:** '+clean(caseRow.reason,900)+'\n**Decision:** **'+statusText+'**\n**Reviewer note:** '+(note||failure||'None')+'\n**Ticket:** '+(caseRow.ticket_channel_id?'<#'+caseRow.ticket_channel_id+'>':'Unavailable'),
+    finalStatus==='APPROVED'?0x2ecc71:finalStatus==='DENIED'?0xe74c3c:0xe67e22);
+  const closedControls=[];
+  if(caseRow.review_channel_id&&caseRow.review_message_id) {
+    const review=await interaction.client.channels.fetch(caseRow.review_channel_id).catch(()=>null);
+    const msg=review?.isTextBased()?await review.messages.fetch(caseRow.review_message_id).catch(()=>null):null;
+    if(msg) await msg.edit({embeds:[updatedEmbed],components:closedControls,allowedMentions:{parse:[]}});
+  }
+  if(caseRow.ticket_channel_id) {
+    const ticket=await interaction.client.channels.fetch(caseRow.ticket_channel_id).catch(()=>null);
+    if(ticket?.isTextBased()) {
+      await ticket.setTopic('SolaceCore Moderation Case | '+finalStatus+' | '+caseId).catch(()=>{});
+      const controls=finalStatus==='APPROVED'&&['WARN','TIMEOUT'].includes(caseRow.action)
+        ?[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sc_mod_note_'+caseId).setLabel('Add staff note').setStyle(ButtonStyle.Secondary))]
+        :[];
+      await ticket.send({embeds:[updatedEmbed],components:controls,allowedMentions:{parse:[]}});
+      if(finalStatus==='APPROVED'&&['KICK','BAN'].includes(caseRow.action)) await ticket.permissionOverwrites.edit(caseRow.target_user_id,{ViewChannel:false,SendMessages:false,ReadMessageHistory:false}).catch(()=>{});
+    }
+  }
+  if(target) await target.send({embeds:[embed('SolaceCore • Moderation decision',
+    'Your case **'+caseId+'** has been **'+finalStatus.toLowerCase()+'**.\n**Action:** '+caseRow.action+'\n**Reason:** '+clean(caseRow.reason,700)+'\n**Reviewer:** '+interaction.user.tag+'\n**Note:** '+(note||failure||'No additional note.')+
+    (finalStatus==='APPROVED'?'\nThe approved action has been applied.':finalStatus==='DENIED'?'\nNo moderation action was applied.':'\nThe action could not be applied. Please contact staff for clarification.'),finalStatus==='APPROVED'?0xe74c3c:0x3498db)]}).catch(()=>{});
+  return interaction.followUp({content:'Case `'+caseId+'` updated: **'+statusText+'**.',ephemeral:true});
 }
 async function linkedPlayer(userId, username=null) {
   let q=supabase.from('linked_accounts').select('player_uuid,player_name,discord_user_id').eq('discord_user_id',userId);
@@ -685,6 +841,41 @@ function staffApplicationReviewEmbeds(app,answers,applicationType='Discord Staff
 }
 
 async function handleInteraction(i) {
+  if(i.isButton()&&i.customId.startsWith('sc_mod_approve_')) {
+    const caseId=i.customId.slice('sc_mod_approve_'.length);
+    return decideModerationCase(i,caseId,true);
+  }
+  if(i.isButton()&&i.customId.startsWith('sc_mod_deny_')) {
+    const caseId=i.customId.slice('sc_mod_deny_'.length);
+    return decideModerationCase(i,caseId,false);
+  }
+  if(i.isButton()&&i.customId.startsWith('sc_mod_note_')) {
+    const caseId=i.customId.slice('sc_mod_note_'.length);
+    const settings=await getSettings(i.guildId);
+    if(!await isModerationReviewer(i,settings)) return i.reply({content:'Only authorised reviewers can add internal staff notes.',ephemeral:true});
+    const {data:caseRow,error}=await supabase.from('discord_moderation_cases').select('id,status').eq('id',caseId).eq('guild_id',i.guildId).maybeSingle();
+    if(error) throw error;
+    if(!caseRow) return i.reply({content:'Moderation case not found.',ephemeral:true});
+    const modal=new ModalBuilder().setCustomId('sc_mod_note_modal_'+caseId).setTitle('Add internal staff note');
+    modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('note').setLabel('Private note (not sent to member)').setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(1000)));
+    return i.showModal(modal);
+  }
+  if(i.isModalSubmit()&&i.customId.startsWith('sc_mod_note_modal_')) {
+    const caseId=i.customId.slice('sc_mod_note_modal_'.length);
+    const settings=await getSettings(i.guildId);
+    if(!await isModerationReviewer(i,settings)) return i.reply({content:'Only authorised reviewers can add internal staff notes.',ephemeral:true});
+    const note=clean(i.fields.getTextInputValue('note'),1000);
+    const {data:caseRow,error}=await supabase.from('discord_moderation_cases').select('id,notes,status,ticket_channel_id').eq('id',caseId).eq('guild_id',i.guildId).maybeSingle();
+    if(error) throw error;
+    if(!caseRow) return i.reply({content:'Moderation case not found.',ephemeral:true});
+    const notes=[...(Array.isArray(caseRow.notes)?caseRow.notes:[]),{author_id:i.user.id,author_tag:i.user.tag,note,created_at:new Date().toISOString()}];
+    const {error:updateError}=await supabase.from('discord_moderation_cases').update({notes,updated_at:new Date().toISOString()}).eq('id',caseId);
+    if(updateError) throw updateError;
+    const ticket=caseRow.ticket_channel_id?await client.channels.fetch(caseRow.ticket_channel_id).catch(()=>null):null;
+    if(ticket?.isTextBased()) await ticket.send({embeds:[embed('🔒 Internal staff note','**Added by:** '+i.user+'\n**Note:** '+note,0x5865f2)],allowedMentions:{parse:[]}});
+    return i.reply({content:'Internal staff note saved. It was not sent to the member by DM.',ephemeral:true});
+  }
+
   if(i.isButton()&&i.customId==='sc_staff_apply_guidelines') {
     return i.reply({ephemeral:true,embeds:[embed('Staff Application Guidelines',
       `**Before applying**
@@ -1518,6 +1709,25 @@ Your application is private and only the designated application reviewers can ac
       const next={...settings,raidProtection:{...current,...(enabled===null?{}:{enabled}),...(threshold===null?{}:{threshold}),...(windowSeconds===null?{}:{windowSeconds}),...(minDays===null?{}:{minAccountAgeDays:minDays}),...(role?{quarantineRoleId:role.id}:{})}};
       await saveSettings(next,i.user.id,i.guildId);
       return i.reply({content:'Raid protection settings saved. Quarantine applies only when enabled and a role is configured.',ephemeral:true});
+    }
+    if(['warn','timeout','kick','ban'].includes(cmd)) {
+      const target=i.options.getUser('member');
+      const reason=clean(i.options.getString('reason'),1000);
+      const evidence=clean(i.options.getString('evidence')||'',500);
+      const duration=cmd==='timeout'?i.options.getInteger('minutes')*60:null;
+      const deleteDays=cmd==='ban'?(i.options.getInteger('delete_message_days')??0):0;
+      return requestModerationCase(i,cmd.toUpperCase(),target,reason,duration,evidence,deleteDays*86400);
+    }
+    if(cmd==='mod-history') {
+      const settings=await getSettings(i.guildId);
+      if(!await isModerationReviewer(i,settings)) return i.reply({content:'Only designated moderation reviewers can view moderation history.',ephemeral:true});
+      const target=i.options.getUser('member');
+      const {data:cases,error}=await supabase.from('discord_moderation_cases')
+        .select('id,action,reason,status,requested_by,reviewed_by,created_at,duration_seconds,decision_note')
+        .eq('guild_id',i.guildId).eq('target_user_id',target.id).order('created_at',{ascending:false}).limit(10);
+      if(error) throw error;
+      const body=(cases||[]).map((c,n)=>'**'+(n+1)+'. '+c.action+' — '+c.status+'**\nCase: `'+c.id+'`\nReason: '+clean(c.reason,180)+'\nRequested by: <@'+c.requested_by+'>'+(c.reviewed_by?' • Reviewed by: <@'+c.reviewed_by+'>':'')+'\n<t:'+Math.floor(new Date(c.created_at).getTime()/1000)+':R>').join('\n\n')||'No moderation cases found for this member.';
+      return i.reply({embeds:[embed('Moderation history • '+target.tag,body,0x263b57)],ephemeral:true});
     }
     if(cmd==='minecraft-leaderboard') {
       const metric=i.options.getString('metric');
