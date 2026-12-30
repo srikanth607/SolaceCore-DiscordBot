@@ -44,8 +44,27 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
       if(channel?.isTextBased())await channel.send({embeds:[card('🎉 Giveaway entries closed: '+safe(g.prize,150),(count||0)+' eligible entries received. Staff will review entries and announce the selected winner(s).',0x67d5ff)]});
     }
   }
+  async function finishPolls(){
+    const {data:due,error}=await supabase.from('discord_polls').select('*').eq('guild_id',guildId).eq('status','OPEN').lte('ends_at',new Date().toISOString()).limit(10);
+    if(error)throw error;
+    for(const p of due||[]){
+      const {data:votes,error:voteError}=await supabase.from('discord_poll_votes').select('option_index').eq('poll_id',p.id);
+      if(voteError)throw voteError;
+      const counts=(p.options||[]).map((label,index)=>({label,count:(votes||[]).filter(v=>v.option_index===index).length}));
+      const total=counts.reduce((sum,x)=>sum+x.count,0);
+      const result=counts.map(x=>'**'+safe(x.label,80)+'** — '+x.count+' vote(s)'+(total?' ('+Math.round(x.count/total*100)+'%)':'')).join('\\n')||'No votes.';
+      const {error:updateError}=await supabase.from('discord_polls').update({status:'CLOSED'}).eq('id',p.id).eq('status','OPEN');
+      if(updateError)throw updateError;
+      const channel=await client.channels.fetch(p.channel_id).catch(()=>null);
+      if(channel?.isTextBased()&&p.message_id){
+        const msg=await channel.messages.fetch(p.message_id).catch(()=>null);
+        if(msg)await msg.edit({embeds:[card('📊 Poll closed: '+safe(p.question,180),result+'\\n\\n**Total votes:** '+total)],components:[]});
+      }
+    }
+  }
   const giveawayTimer=setInterval(()=>finishGiveaways().catch(e=>logError('giveaway scheduler',e)),30000);
   giveawayTimer.unref?.();
+  const pollTimer=setInterval(()=>finishPolls().catch(e=>logError('poll scheduler',e)),30000);pollTimer.unref?.();
 
   async function handle(i){
     if(!i.inGuild()||i.guildId!==guildId)return false;
