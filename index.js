@@ -1068,12 +1068,18 @@ client.on('messageCreate',async message=>{
       const key=message.guild.id+':'+message.author.id, now=Date.now(), last=xpCooldown.get(key)||0;
       if(now-last>=60000) {
         xpCooldown.set(key,now);
-        const {data:current,error:readError}=await supabase.from('discord_member_progress').select('xp').eq('guild_id',message.guild.id).eq('discord_user_id',message.author.id).maybeSingle();
+        const {data:current,error:readError}=await supabase.from('discord_member_progress').select('xp,level').eq('guild_id',message.guild.id).eq('discord_user_id',message.author.id).maybeSingle();
         if(readError) throw readError;
         const xp=(current?.xp||0)+Math.floor(8+Math.random()*8), level=Math.floor(Math.sqrt(xp/100));
         const {error}=await supabase.from('discord_member_progress').upsert({guild_id:message.guild.id,discord_user_id:message.author.id,xp,level,last_xp_at:new Date().toISOString(),updated_at:new Date().toISOString()},{onConflict:'guild_id,discord_user_id'});
         if(error) throw error;
         await supabase.from('discord_xp_transactions').insert({guild_id:message.guild.id,discord_user_id:message.author.id,amount:xp-(current?.xp||0),reason:'message'});
+        const previousLevel=Number(current?.level||0);
+        if(level>previousLevel) {
+          const levelChannelId=s.levelUpChannelId||s.channels?.announcements;
+          const levelChannel=levelChannelId?await message.guild.channels.fetch(levelChannelId).catch(()=>null):null;
+          if(levelChannel?.isTextBased()) await levelChannel.send({embeds:[embed('✨ Level Up!',message.author+' reached **Level '+level+'**. Keep being part of SolaceCore!',0x67d5ff)],allowedMentions:{users:[message.author.id]}});
+        }
       }
     }
     if(s.automod?.enabled) {
