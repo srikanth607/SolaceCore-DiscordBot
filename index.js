@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import {
   Client, GatewayIntentBits, Partials, EmbedBuilder, ChannelType, PermissionFlagsBits,
-  SlashCommandBuilder, REST, Routes, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder
+  SlashCommandBuilder, REST, Routes, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle
 } from 'discord.js';
 import { createClient } from '@supabase/supabase-js';
 
@@ -312,7 +312,7 @@ function ticketPanelComponents(mcPage=0,dcPage=0) {
     new ButtonBuilder().setCustomId('solace_ticket_page_'+kind+'_0').setLabel('Previous '+(kind==='mc'?'Minecraft':'Discord')).setStyle(ButtonStyle.Secondary).setDisabled(page===0),
     new ButtonBuilder().setCustomId('solace_ticket_page_'+kind+'_1').setLabel('Next '+(kind==='mc'?'Minecraft':'Discord')).setStyle(ButtonStyle.Secondary).setDisabled(page===1)
   );
-  return [makeMenu('mc',MC_TICKET_CATEGORIES,mcPage,'⛏️ Minecraft Tickets'),makeMenu('dc',DC_TICKET_CATEGORIES,dcPage,'💬 Discord Tickets'),makePager('mc',mcPage),makePager('dc',dcPage)];
+  return [makeMenu('mc',MC_TICKET_CATEGORIES,mcPage,'⛏️ Minecraft Tickets'),makeMenu('dc',DC_TICKET_CATEGORIES,dcPage,'💬 Discord Tickets'),makePager('mc',mcPage),makePager('dc',dcPage),new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('solace_ticket_guide').setLabel('Ticket Guide').setEmoji('📘').setStyle(ButtonStyle.Secondary),new ButtonBuilder().setCustomId('solace_ticket_mine').setLabel('My Tickets').setEmoji('📂').setStyle(ButtonStyle.Primary))];
 }
 
 async function ensureTicketPanel() {
