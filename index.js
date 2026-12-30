@@ -1346,13 +1346,13 @@ client.once('clientReady',async()=>{
   console.log(`[SolaceCore Discord] Online as ${client.user.tag}`);
   const emojiGuild=await client.guilds.fetch(guildId,{force:true}).catch(e=>{logError('target guild fetch for custom emojis',e);return null;});
   if(emojiGuild) {
-    const fetched=await emojiGuild.emojis.fetch({force:true}).catch(e=>{logError('target guild custom emoji fetch',e);return null;});
+    const fetched=await emojiGuild.emojis.fetch().catch(e=>{logError('target guild custom emoji fetch',e);return null;});
     customEmojiPool=fetched?[...fetched.values()]:[...emojiGuild.emojis.cache.values()];
     console.log(`[SolaceCore Discord] Custom emoji source: ${emojiGuild.name} (${emojiGuild.id}); fetched ${customEmojiPool.length} emoji(s).`);
     if(!customEmojiPool.length) {
       for(const other of client.guilds.cache.values()) {
         if(other.id===emojiGuild.id) continue;
-        const remote=await other.emojis.fetch({force:true}).catch(()=>null);
+        const remote=await other.emojis.fetch().catch(()=>null);
         if(remote?.size) customEmojiPool.push(...remote.values());
       }
       if(customEmojiPool.length) console.log(`[SolaceCore Discord] Found ${customEmojiPool.length} fallback emoji(s) in another bot server; target server has none.`);
