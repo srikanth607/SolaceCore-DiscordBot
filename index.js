@@ -1213,6 +1213,7 @@ client.once('clientReady',async()=>{
   try { const rest=new REST({version:'10'}).setToken(env.DISCORD_BOT_TOKEN); await rest.put(Routes.applicationGuildCommands(client.user.id,guildId),{body:commands}); console.log('[SolaceCore Discord] Guild slash commands registered.'); }
   catch(e){logError('register commands',e);}
   await ensureTicketPanel().catch(e=>logError('ticket panel setup',e));
+  await ensureStaffPanelCategory().catch(e=>logError('staff panel category setup',e));
   await syncLeaderboardPost().catch(e=>logError('leaderboard sync',e));
   await syncMinecraftRanksPost().catch(e=>logError('Minecraft ranks post',e));
   setInterval(()=>syncLeaderboardPost().catch(e=>logError('leaderboard sync',e)),300000);
