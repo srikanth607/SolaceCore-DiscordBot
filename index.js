@@ -745,23 +745,23 @@ Your completed application goes to the private staff review channel. Shortlisted
       .select('id,guild_id,discord_user_id,discord_tag,application_type,application_mode,current_question,answers,status,position,minecraft_username')
       .eq('id',applicationId).eq('discord_user_id',i.user.id).eq('status','DRAFT').eq('application_mode','DM').maybeSingle();
     if(error) throw error;
-    if(!app) return i.followUp({content:'This application is no longer active. If you need help, contact the staff team.',ephemeral:true});
+    if(!app) { await i.message.edit({components:[]}).catch(()=>{}); return i.user.send('This application is no longer active. If you need help, contact the staff team.').catch(()=>{}); }
     const questions=getStaffApplicationQuestions(app.application_type||'Discord Staff');
     const index=Number(app.current_question||0),q=questions[index];
-    if(!q||!Object.prototype.hasOwnProperty.call(app.answers||{},q.key)) return i.followUp({content:'Please answer the current question before moving on.',ephemeral:true});
+    if(!q||!Object.prototype.hasOwnProperty.call(app.answers||{},q.key)) { await i.user.send('Please answer the current question before moving on.').catch(()=>{}); return; }
     const nextIndex=index+1;
     if(nextIndex<questions.length) {
       const {data:updated,error:updateError}=await supabase.from('discord_staff_applications').update({current_question:nextIndex}).eq('id',app.id).eq('status','DRAFT').eq('current_question',index).select('id').maybeSingle();
       if(updateError) throw updateError;
-      if(!updated) return i.followUp({content:'This question has already been advanced. Check your latest DM from SolaceCore.',ephemeral:true});
+      if(!updated) { await i.message.edit({components:[]}).catch(()=>{}); return i.user.send('This question has already been advanced. Check your latest DM from SolaceCore.').catch(()=>{}); }
       await i.message.edit({components:[]}).catch(()=>{});
       await sendStaffApplicationDM(i.user,app.id,app.application_type||'Discord Staff',nextIndex);
-      return i.followUp({content:'Next question sent to your DMs.',ephemeral:true});
+      return;
     }
     const settings=await getSettings(app.guild_id);
     const reviewId=settings.staffApplicationsChannelId||settings.channels?.staffApplications;
     const review=reviewId?await client.channels.fetch(reviewId).catch(()=>null):null;
-    if(!review?.isTextBased()||typeof review.send!=='function') return i.followUp({content:'Your answers are saved, but the staff review queue is unavailable. Your application has not been lost.',ephemeral:true});
+    if(!review?.isTextBased()||typeof review.send!=='function') { await i.user.send('Your answers are saved, but the staff review queue is unavailable. Your application has not been lost.').catch(()=>{}); return; }
     const reviewEmbeds=staffApplicationReviewEmbeds(app,app.answers||{},app.application_type||'Discord Staff');
     const reviewButtons=new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId('sc_staff_review_'+app.id+'_REVIEWING').setLabel('Start review').setStyle(ButtonStyle.Primary),
@@ -775,10 +775,10 @@ Your completed application goes to the private staff review channel. Shortlisted
     if(submitError||!submitted) {
       await posted.delete().catch(()=>{});
       if(submitError) throw submitError;
-      return i.followUp({content:'Your application status changed before submission. Please contact the staff team.',ephemeral:true});
+      return i.user.send('Your application status changed before submission. Please contact the staff team.').catch(()=>{});
     }
     await i.message.edit({components:[]}).catch(()=>{});
-    await i.followUp({content:'All '+questions.length+' answers have been saved. Your application has been submitted to the private staff review team.',ephemeral:true});
+    await i.user.send('All '+questions.length+' answers have been saved. Your application has been submitted to the private staff review team.').catch(()=>{});
     return;
   }
   if(i.isButton()&&i.customId.startsWith('sc_interview_claim_')) {
@@ -792,19 +792,30 @@ Your completed application goes to the private staff review channel. Shortlisted
     updatedEmbed.setDescription((updatedEmbed.data.description||'').replace('**Claimed by:** Not claimed','**Claimed by:** <@'+i.user.id+'>'));
     const closeRow=new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId('sc_interview_claim_'+applicationId).setLabel('Claim interview').setEmoji('🙋').setStyle(ButtonStyle.Success).setDisabled(true),
+      new ButtonBuilder().setCustomId('sc_staff_answers_'+applicationId).setLabel('View answers').setEmoji('📋').setStyle(ButtonStyle.Primary),
       new ButtonBuilder().setCustomId('sc_interview_close_'+applicationId).setLabel('Close interview').setEmoji('🔒').setStyle(ButtonStyle.Danger)
     );
     await i.message.edit({embeds:[updatedEmbed],components:[closeRow]});
     return i.followUp({content:'Interview ticket claimed by you.',ephemeral:true});
+  }
+  if(i.isButton()&&i.customId.startsWith('sc_staff_answers_')) {
+    const applicationId=i.customId.slice('sc_staff_answers_'.length);
+    const isReviewer=i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)||i.memberPermissions?.has(PermissionFlagsBits.Administrator)||STAFF_APPLICATION_REVIEWER_ROLE_IDS.some(id=>i.member?.roles?.cache?.has(id));
+    if(!isReviewer) return i.reply({content:'Only designated application reviewers can view these answers.',ephemeral:true});
+    const {data:app,error}=await supabase.from('discord_staff_applications').select('id,discord_user_id,discord_tag,application_type,position,answers').eq('id',applicationId).eq('guild_id',i.guildId).maybeSingle();
+    if(error) throw error;
+    if(!app) return i.reply({content:'Application not found.',ephemeral:true});
+    const answerEmbeds=staffApplicationReviewEmbeds(app,app.answers||{},app.application_type||'Discord Staff');
+    return i.reply({embeds:answerEmbeds,ephemeral:true});
   }
   if(i.isButton()&&i.customId.startsWith('sc_interview_close_')) {
     const applicationId=i.customId.slice('sc_interview_close_'.length);
     const isReviewer=i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)||i.memberPermissions?.has(PermissionFlagsBits.Administrator)||STAFF_APPLICATION_REVIEWER_ROLE_IDS.some(id=>i.member?.roles?.cache?.has(id));
     if(!isReviewer) return i.reply({content:'Only designated application reviewers can close this interview.',ephemeral:true});
     await i.deferUpdate();
-    const {error}=await supabase.from('discord_staff_applications').update({application_channel_id:null}).eq('id',applicationId).eq('guild_id',i.guildId);
+    const {data:app,error}=await supabase.from('discord_staff_applications').select('discord_user_id').eq('id',applicationId).eq('guild_id',i.guildId).maybeSingle();
     if(error) throw error;
-    await i.channel.permissionOverwrites.edit(i.channel.id,{SendMessages:false}).catch(()=>{});
+    if(app?.discord_user_id) await i.channel.permissionOverwrites.edit(app.discord_user_id,{ViewChannel:true,SendMessages:false,ReadMessageHistory:true}).catch(()=>{});
     await i.channel.setName(('closed-'+i.channel.name).slice(0,100)).catch(()=>{});
     await i.channel.setTopic('SolaceCore Interview Ticket | CLOSED | Application '+applicationId).catch(()=>{});
     const closedEmbed=embed('SolaceCore • Interview closed','This interview ticket has been closed by <@'+i.user.id+'>. The channel remains available to authorised reviewers for reference.',0x747f8d);
@@ -841,6 +852,7 @@ Your completed application goes to the private staff review channel. Shortlisted
       const interviewPanel=embed('SolaceCore • Staff Interview Ticket','**Applicant:** <@'+app.discord_user_id+'>\n**Category:** '+clean(app.application_type||'Staff',80)+'\n**Application ID:** '+applicationId+'\n**Status:** 🟢 OPEN\n**Claimed by:** Not claimed\n\nUse this private channel to conduct the interview. Review the submitted application answers in the staff application review channel. Keep notes professional and never request passwords or login codes.',0x3498db);
       const interviewControls=new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId('sc_interview_claim_'+applicationId).setLabel('Claim interview').setEmoji('🙋').setStyle(ButtonStyle.Success),
+        new ButtonBuilder().setCustomId('sc_staff_answers_'+applicationId).setLabel('View answers').setEmoji('📋').setStyle(ButtonStyle.Primary),
         new ButtonBuilder().setCustomId('sc_interview_close_'+applicationId).setLabel('Close interview').setEmoji('🔒').setStyle(ButtonStyle.Danger)
       );
       await interviewChannel.send({content:'<@'+app.discord_user_id+'>',embeds:[interviewPanel],components:[interviewControls],allowedMentions:{users:[app.discord_user_id]}});
@@ -1706,7 +1718,7 @@ async function ensurePartnerApplicationPanel() {
 
 async function ensureStaffApplicationPanel() {
   const channelId='1587777697864491008';
-  const marker='solacecore-staff-application-panel-v5';
+  const marker='solacecore-staff-application-panel-v6';
   const channel=await client.channels.fetch(channelId).catch(()=>null);
   if(!channel||!channel.isTextBased()||!channel.guild||channel.guild.id!==guildId) {
     throw new Error('Staff application panel destination '+channelId+' is missing, not a text channel, or belongs to another server.');
