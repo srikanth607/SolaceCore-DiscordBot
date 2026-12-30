@@ -350,7 +350,7 @@ async function createTicket(interaction, topic, category='general') {
   });
   const {error}=await supabase.from('discord_tickets').insert({guild_id:interaction.guildId,channel_id:channel.id,opener_user_id:interaction.user.id,opener_tag:interaction.user.tag,category});
   if(error) throw error;
-  await channel.send({content:'<@!'+interaction.user.id+'>',embeds:[embed('Support ticket','**Topic:** '+clean(topic,1500)+'\nA staff member will assist you. Do not share passwords or private account credentials.')],components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('solace_ticket_close').setLabel('Close Ticket').setStyle(ButtonStyle.Danger))],allowedMentions:{users:[interaction.user.id]}});
+  await channel.send({content:'<@!'+interaction.user.id+'>',embeds:[embed('Support ticket','**Topic:** '+clean(topic,1500)+'\nA staff member will assist you. Do not share passwords or private account credentials.')],components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('solace_ticket_claim').setLabel('Claim Ticket').setEmoji('🙋').setStyle(ButtonStyle.Primary),new ButtonBuilder().setCustomId('solace_ticket_add_member').setLabel('Add Member').setEmoji('➕').setStyle(ButtonStyle.Secondary),new ButtonBuilder().setCustomId('solace_ticket_close').setLabel('Close Ticket').setEmoji('🔒').setStyle(ButtonStyle.Danger)),new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId('solace_ticket_priority').setPlaceholder('Set ticket priority').addOptions({label:'Low',value:'LOW',emoji:'🟢'},{label:'Normal',value:'NORMAL',emoji:'🔵'},{label:'High',value:'HIGH',emoji:'🟠'},{label:'Urgent',value:'URGENT',emoji:'🔴'}))],allowedMentions:{users:[interaction.user.id]}});
   return interaction.reply({content:`Your private ticket is ready: ${channel}`,ephemeral:true});
 }
 
@@ -385,6 +385,44 @@ async function handleInteraction(i) {
     return createTicket(i,item[1],item[0]);
   }
   if(i.isButton()&&i.customId==='solace_ticket_open') return createTicket(i,'General support','general');
+  if(i.isButton()&&i.customId==='solace_ticket_guide') return i.reply({ephemeral:true,content:'Choose a category, explain the issue clearly, and include relevant screenshots or error messages. Never share passwords, one-time codes, or recovery keys.'});
+  if(i.isButton()&&i.customId==='solace_ticket_mine') {
+    const {data,error}=await supabase.from('discord_tickets').select('channel_id,category,created_at').eq('guild_id',i.guildId).eq('opener_user_id',i.user.id).eq('status','OPEN').order('created_at',{ascending:false}).limit(10);
+    if(error) throw error;
+    const body=(data||[]).map((t,n)=>'**'+(n+1)+'.** <#'+t.channel_id+'> — '+clean(t.category,80)).join('\n')||'You have no open tickets.';
+    return i.reply({ephemeral:true,embeds:[embed('📂 Your Open Tickets',body)]});
+  }
+  if(i.isButton()&&i.customId==='solace_ticket_claim') {
+    const {data:ticket,error}=await supabase.from('discord_tickets').select('*').eq('channel_id',i.channelId).eq('status','OPEN').maybeSingle();
+    if(error) throw error;
+    if(!ticket) return i.reply({content:'This ticket is not open.',ephemeral:true});
+    if(!i.memberPermissions?.has(PermissionFlagsBits.ManageChannels)) return i.reply({content:'Only support staff can claim tickets.',ephemeral:true});
+    if(ticket.claimed_by&&ticket.claimed_by!==i.user.id) return i.reply({content:'This ticket is already claimed by <@'+ticket.claimed_by+'>.',ephemeral:true});
+    const {error:updateError}=await supabase.from('discord_tickets').update({claimed_by:i.user.id}).eq('channel_id',i.channelId).eq('status','OPEN');
+    if(updateError) throw updateError;
+    return i.reply({embeds:[embed('🙋 Ticket Claimed',i.user+' is now handling this ticket.')]});
+  }
+  if(i.isButton()&&i.customId==='solace_ticket_add_member') {
+    if(!i.memberPermissions?.has(PermissionFlagsBits.ManageChannels)) return i.reply({content:'Only support staff can add another member.',ephemeral:true});
+    const modal=new ModalBuilder().setCustomId('solace_ticket_add_modal').setTitle('Add member to ticket');
+    const field=new TextInputBuilder().setCustomId('member_id').setLabel('Discord user ID or @mention').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(30);
+    modal.addComponents(new ActionRowBuilder().addComponents(field));
+    return i.showModal(modal);
+  }
+  if(i.isModalSubmit()&&i.customId==='solace_ticket_add_modal') {
+    if(!i.memberPermissions?.has(PermissionFlagsBits.ManageChannels)) return i.reply({content:'Only support staff can add another member.',ephemeral:true});
+    const raw=i.fields.getTextInputValue('member_id'),id=(raw.match(/\d{17,20}/)||[])[0];
+    const member=id?await i.guild.members.fetch(id).catch(()=>null):null;
+    if(!member||member.user.bot) return i.reply({content:'I could not find that server member.',ephemeral:true});
+    await i.channel.permissionOverwrites.edit(member.id,{ViewChannel:true,SendMessages:true,ReadMessageHistory:true});
+    await i.channel.send({content:member+' was added to this ticket.',allowedMentions:{users:[member.id]}});
+    return i.reply({content:'Member added to this ticket.',ephemeral:true});
+  }
+  if(i.isStringSelectMenu()&&i.customId==='solace_ticket_priority') {
+    if(!i.memberPermissions?.has(PermissionFlagsBits.ManageChannels)) return i.reply({content:'Only support staff can change priority.',ephemeral:true});
+    const labels={LOW:'🟢 Low',NORMAL:'🔵 Normal',HIGH:'🟠 High',URGENT:'🔴 Urgent'};
+    return i.reply({embeds:[embed('Ticket Priority', 'Priority set to **'+labels[i.values[0]]+'** by '+i.user+'.')]});
+  }
   if(i.isButton()&&i.customId==='solace_ticket_close') {
     const {data:ticket,error}=await supabase.from('discord_tickets').select('*').eq('channel_id',i.channelId).eq('status','OPEN').maybeSingle();
     if(error) throw error;
