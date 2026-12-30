@@ -230,6 +230,53 @@ async function setupGuild(interaction) {
   }
   return settings;
 }
+const LEADERBOARD_CHANNEL_ID = env.DISCORD_LEADERBOARD_CHANNEL_ID || '1577585154178682960';
+const TICKET_PANEL_CHANNEL_ID = env.DISCORD_TICKET_PANEL_CHANNEL_ID || '1577586400730026034';
+
+async function syncLeaderboardPost() {
+  const channel=await client.channels.fetch(LEADERBOARD_CHANNEL_ID).catch(()=>null);
+  if(!channel?.isTextBased()||!channel.messages) throw new Error('Configured leaderboard channel is unavailable or not text-based.');
+  const [{data:xpRows,error:xpError},{data:mcRows,error:mcError}]=await Promise.all([
+    supabase.from('discord_member_progress').select('discord_user_id,xp,level,reputation').eq('guild_id',guildId).order('xp',{ascending:false}).limit(10),
+    supabase.from('player_stats').select('player_uuid,kills,playtime_seconds').order('kills',{ascending:false}).limit(10)
+  ]);
+  if(xpError) throw xpError;
+  if(mcError) throw mcError;
+  const uuids=(mcRows||[]).map(row=>row.player_uuid).filter(Boolean);
+  const {data:profiles,error:profileError}=uuids.length
+    ? await supabase.from('player_profiles').select('player_uuid,player_name').in('player_uuid',uuids)
+    : {data:[],error:null};
+  if(profileError) throw profileError;
+  const names=new Map((profiles||[]).map(row=>[row.player_uuid,row.player_name]));
+  const discordText=(xpRows||[]).map((row,n)=>'**'+(n+1)+'.** <@'+row.discord_user_id+'> — Level **'+(row.level||0)+'**, **'+(row.xp||0)+' XP**, ⭐ '+(row.reputation||0)).join('\n')||'No Discord XP records yet.';
+  const minecraftText=(mcRows||[]).map((row,n)=>'**'+(n+1)+'.** '+clean(names.get(row.player_uuid)||row.player_uuid,32)+' — **'+(row.kills||0)+' kills**, '+Math.floor((row.playtime_seconds||0)/3600)+'h played').join('\n')||'No Minecraft statistics have synced yet.';
+  const card=embed('🏆 SolaceCore Leaderboards','Live community rankings • refreshed automatically')
+    .addFields(
+      {name:'💬 Discord Community',value:discordText.slice(0,1024)},
+      {name:'⛏️ Minecraft Players',value:minecraftText.slice(0,1024)}
+    )
+    .setFooter({text:'SolaceCore • leaderboard-auto'})
+    .setTimestamp();
+  const recent=await channel.messages.fetch({limit:50}).catch(()=>null);
+  const existing=recent?.find(message=>message.author.id===client.user.id&&message.embeds.some(item=>item.footer?.text==='SolaceCore • leaderboard-auto'));
+  if(existing) await existing.edit({embeds:[card],allowedMentions:{parse:[]}});
+  else await channel.send({embeds:[card],allowedMentions:{parse:[]}});
+}
+
+async function ensureTicketPanel() {
+  const channel=await client.channels.fetch(TICKET_PANEL_CHANNEL_ID).catch(()=>null);
+  if(!channel?.isTextBased()||!channel.messages) throw new Error('Configured ticket panel channel is unavailable or not text-based.');
+  const recent=await channel.messages.fetch({limit:50}).catch(()=>null);
+  const exists=recent?.some(message=>message.author.id===client.user.id&&message.components.some(row=>row.components.some(component=>component.customId==='solace_ticket_open')));
+  if(exists) return;
+  const panel=embed('🎫 SolaceCore Support','Need help? Press **Open a Ticket** below. A private channel will be created for you and the support team.\n\nPlease include the relevant details and never share passwords or private credentials.');
+  await channel.send({
+    embeds:[panel],
+    components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('solace_ticket_open').setLabel('Open a Ticket').setEmoji('🎫').setStyle(ButtonStyle.Primary))],
+    allowedMentions:{parse:[]}
+  });
+}
+
 async function createTicket(interaction, topic) {
   const s=await getSettings(); const parent=s.ticketCategoryId;
   const existing=await supabase.from('discord_tickets').select('channel_id').eq('guild_id',interaction.guildId).eq('opener_user_id',interaction.user.id).eq('status','OPEN').maybeSingle();
