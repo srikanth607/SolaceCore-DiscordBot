@@ -196,9 +196,15 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
       }
       if(i.commandName==='partner-apply'){
         const name=safe(i.options.getString('server_name'),80),invite=safe(i.options.getString('invite'),200),description=safe(i.options.getString('description'),500);
-        const match=invite.match(/^https?:\\/\\/(?:www\\.)?(?:discord\\.gg\\/|discord(?:app)?\\.com\\/invite\\/)([A-Za-z0-9-]+)\\/?$/i);
+        let inviteUrl;
+        try { inviteUrl = new URL(invite); } catch { return i.reply({content:'Please provide a valid Discord invite URL.',ephemeral:true}); }
+        const inviteHost=inviteUrl.hostname.toLowerCase().replace(/^www\./,'');
+        const inviteParts=inviteUrl.pathname.split('/').filter(Boolean);
+        const validInviteHost=['discord.gg','discord.com','discordapp.com'].includes(inviteHost);
+        const validInvitePath=inviteHost==='discord.gg'?inviteParts.length===1:inviteParts.length===2&&inviteParts[0]==='invite';
+        const code=validInvitePath?inviteParts[inviteParts.length-1]:'';
+        if(!['http:','https:'].includes(inviteUrl.protocol)||!validInviteHost||!code||!/^[A-Za-z0-9-]+$/.test(code))return i.reply({content:'Please provide a valid Discord invite URL.',ephemeral:true});
         if(!match)return i.reply({content:'Please provide a valid Discord invite URL.',ephemeral:true});
-        const code=match[1];
         const {data:dupe,error:dupeError}=await supabase.from('discord_partners').select('id,status').eq('guild_id',guildId).eq('invite_code',code).in('status',['PENDING','APPROVED','PAUSED']).maybeSingle();
         if(dupeError)throw dupeError;
         if(dupe)return i.reply({content:'This invite is already submitted or listed as a partner. Application: '+dupe.id,ephemeral:true});
