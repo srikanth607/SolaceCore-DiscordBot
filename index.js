@@ -527,7 +527,17 @@ async function canManageTicket(i) {
 async function handleInteraction(i) {
   if(i.isButton()&&i.customId==='sc_staff_apply_guidelines') {
     return i.reply({ephemeral:true,embeds:[embed('Staff Application Guidelines',
-      '**Before applying**\\n• Be respectful, honest and patient.\\n• Give detailed, genuine answers.\\n• Previous staff experience is helpful, not required.\\n• Never share passwords or private account details.\\n\\n**What we look for**\\nGood judgement, calm communication, fairness, reliability, teamwork and willingness to ask senior staff for help.\\n\\n**Review process**\\nYour application goes to the private staff review channel. Shortlisted applicants may be invited to an interview. Applying does not guarantee a position.',0x263b57)]});
+      `**Before applying**
+• Be respectful, honest and patient.
+• Give detailed, genuine answers.
+• Previous staff experience is helpful, not required.
+• Never share passwords or private account details.
+
+**What we look for**
+Good judgement, calm communication, fairness, reliability, teamwork and willingness to ask senior staff for help.
+
+**Review process**
+Your application goes to the private staff review channel. Shortlisted applicants may be invited to an interview. Applying does not guarantee a position.`,0x263b57)]});
   }
   if(i.isButton()&&i.customId==='sc_staff_apply_open') {
     const modal=new ModalBuilder().setCustomId('sc_staff_apply_modal').setTitle('SolaceCore Staff Application');
