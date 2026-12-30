@@ -5,7 +5,6 @@ import {
 } from 'discord.js';
 import { createClient } from '@supabase/supabase-js';
 import { installAdvancedFeatures } from './advanced-features.js';
-import { installPartnerWorkflow } from './partner-workflow.js';
 
 const env = process.env;
 const supabaseSecret = env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY;
@@ -54,9 +53,6 @@ const commands = [
   new SlashCommandBuilder().setName('automod').setDescription('Configure basic invite and link filters').addBooleanOption(o=>o.setName('enabled').setDescription('Enable or disable automatic filters').setRequired(false)).addBooleanOption(o=>o.setName('block_invites').setDescription('Remove unapproved Discord invites').setRequired(false)).addIntegerOption(o=>o.setName('max_links').setDescription('Maximum links allowed in one message (0 disables link limit)').setMinValue(0).setMaxValue(10).setRequired(false)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder().setName('config').setDescription('Show configured SolaceCore Discord channels').setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder().setName('leaderboard').setDescription('Show the Solace community XP leaderboard'),
-  new SlashCommandBuilder().setName('partner-panel').setDescription('Refresh the public SolaceCore partner application panel').setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
-  new SlashCommandBuilder().setName('partner-review-channel').setDescription('Set the private channel for partner application reviews').addChannelOption(o=>o.setName('channel').setDescription('Private partner review channel').addChannelTypes(ChannelType.GuildText).setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
-  new SlashCommandBuilder().setName('partner-channel').setDescription('Set where accepted partner features are announced').addChannelOption(o=>o.setName('channel').setDescription('Public partner feature channel').addChannelTypes(ChannelType.GuildText).setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder().setName('staff-application-panel').setDescription('Post the public staff application panel').addChannelOption(o=>o.setName('channel').setDescription('Public channel for applications').addChannelTypes(ChannelType.GuildText).setRequired(true)).addChannelOption(o=>o.setName('review_channel').setDescription('Private staff channel for new applications').addChannelTypes(ChannelType.GuildText).setRequired(false)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder().setName('apply').setDescription('Submit a staff application').addStringOption(o=>o.setName('position').setDescription('Role you are applying for').setRequired(true)).addStringOption(o=>o.setName('minecraft_username').setDescription('Your Minecraft username').setRequired(true)).addStringOption(o=>o.setName('answers').setDescription('Why you want to join staff and relevant experience').setRequired(true)),
   new SlashCommandBuilder().setName('reputation').setDescription('Give or remove community reputation').addUserOption(o=>o.setName('member').setDescription('Community member').setRequired(true)).addIntegerOption(o=>o.setName('points').setDescription('Points to add or remove').setMinValue(-10).setMaxValue(10).setRequired(true)).addStringOption(o=>o.setName('reason').setDescription('Reason for this change').setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
@@ -2086,7 +2082,6 @@ async function syncBotHeartbeat() {
 }
 
 installAdvancedFeatures(client,supabase,guildId,env.DISCORD_BOT_TOKEN,logError);
-installPartnerWorkflow(client,supabase,guildId,logError);
 
 client.once('clientReady',async()=>{
   console.log(`[SolaceCore Discord] Online as ${client.user.tag}`);
