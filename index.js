@@ -421,19 +421,48 @@ async function handleInteraction(i) {
   if(i.isStringSelectMenu()&&i.customId==='solace_ticket_priority') {
     if(!i.memberPermissions?.has(PermissionFlagsBits.ManageChannels)) return i.reply({content:'Only support staff can change priority.',ephemeral:true});
     const labels={LOW:'🟢 Low',NORMAL:'🔵 Normal',HIGH:'🟠 High',URGENT:'🔴 Urgent'};
+    const {error:updateError}=await supabase.from('discord_tickets').update({priority:i.values[0]}).eq('channel_id',i.channelId).eq('status','OPEN');
+    if(updateError) throw updateError;
     return i.reply({embeds:[embed('Ticket Priority', 'Priority set to **'+labels[i.values[0]]+'** by '+i.user+'.')]});
   }
   if(i.isButton()&&i.customId==='solace_ticket_close') {
     const {data:ticket,error}=await supabase.from('discord_tickets').select('*').eq('channel_id',i.channelId).eq('status','OPEN').maybeSingle();
     if(error) throw error;
-    if(!ticket) return i.reply({content:'This ticket is already closed or was not created by SolaceCore.',ephemeral:true});
+    if(!ticket) return i.reply({content:'This ticket is already closed.',ephemeral:true});
     if(ticket.opener_user_id!==i.user.id&&!i.memberPermissions?.has(PermissionFlagsBits.ManageChannels))
-      return i.reply({content:'Only the ticket opener or a staff member with Manage Channels can close this ticket.',ephemeral:true});
-    const {error:closeError}=await supabase.from('discord_tickets').update({status:'CLOSED',closed_by:i.user.id,closed_at:new Date().toISOString()}).eq('channel_id',i.channelId);
+      return i.reply({content:'Only the ticket opener or support staff can close this ticket.',ephemeral:true});
+    const modal=new ModalBuilder().setCustomId('solace_ticket_close_modal').setTitle('Close support ticket');
+    const field=new TextInputBuilder().setCustomId('reason').setLabel('Closing reason (optional)').setStyle(TextInputStyle.Paragraph).setRequired(false).setMaxLength(500).setPlaceholder('Issue resolved, duplicate, no response…');
+    modal.addComponents(new ActionRowBuilder().addComponents(field));
+    return i.showModal(modal);
+  }
+  if(i.isModalSubmit()&&i.customId==='solace_ticket_close_modal') {
+    const {data:ticket,error}=await supabase.from('discord_tickets').select('*').eq('channel_id',i.channelId).eq('status','OPEN').maybeSingle();
+    if(error) throw error;
+    if(!ticket) return i.reply({content:'This ticket is already closed.',ephemeral:true});
+    if(ticket.opener_user_id!==i.user.id&&!i.memberPermissions?.has(PermissionFlagsBits.ManageChannels))
+      return i.reply({content:'Only the ticket opener or support staff can close this ticket.',ephemeral:true});
+    const reason=clean(i.fields.getTextInputValue('reason')||'No reason provided',500);
+    const {error:closeError}=await supabase.from('discord_tickets').update({status:'CLOSED',closed_by:i.user.id,closed_at:new Date().toISOString(),close_reason:reason}).eq('channel_id',i.channelId);
     if(closeError) throw closeError;
+    const settings=await getSettings(),logId=settings.ticketLogChannelId||env.DISCORD_TICKET_LOG_CHANNEL_ID;
+    if(logId) {
+      const log=await client.channels.fetch(logId).catch(()=>null);
+      if(log?.isTextBased()&&log.send) {
+        const msgs=await i.channel.messages.fetch({limit:100});
+        const ordered=[...msgs.values()].sort((a,b)=>a.createdTimestamp-b.createdTimestamp);
+        await log.send({embeds:[embed('📄 Ticket Transcript','**Ticket:** #'+i.channel.name+'\\n**Opened by:** <@'+ticket.opener_user_id+'>\\n**Closed by:** '+i.user+'\\n**Category:** '+clean(ticket.category,100)+'\\n**Priority:** '+clean(ticket.priority||'NORMAL',20)+'\\n**Reason:** '+reason+'\\n**Messages:** '+ordered.length)]});
+        let chunk='';
+        for(const m of ordered) {
+          const line='['+new Date(m.createdTimestamp).toISOString()+'] '+(m.author?.tag||'Unknown')+': '+clean(m.content,500);
+          if((chunk+'\\n'+line).length>1800) { await log.send({content:chunk}); chunk=line; } else chunk+=(chunk?'\\n':'')+line;
+        }
+        if(chunk) await log.send({content:chunk});
+      }
+    }
     await i.channel.permissionOverwrites.edit(ticket.opener_user_id,{SendMessages:false});
     await i.channel.setName(('closed-'+i.channel.name).slice(0,90)).catch(()=>{});
-    return i.reply({embeds:[embed('Ticket closed','Closed by '+i.user+'. Staff can review the channel history.',0x7b8490)]});
+    return i.reply({embeds:[embed('🔒 Ticket Closed','Closed by '+i.user+'.\\n**Reason:** '+reason+'\\nA transcript was sent to the configured staff log channel when available.',0x7b8490)]});
   }
   if(!i.isChatInputCommand()) return;
   const cmd=i.commandName;
