@@ -488,7 +488,7 @@ async function createTicket(interaction, topic, category='general') {
     permissionOverwrites:[
       {id:interaction.guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},
       {id:interaction.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]},
-      ...[...new Set(Object.values(s.roles||{}).filter(Boolean))].map(id=>({id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]}))
+      ...[...new Set([...Object.values(s.roles||{}).filter(Boolean),'1576974687240585347','1576974689572757654','1576974691841609750','1576974695645847573','1576974699185971231'])].map(id=>({id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]}))
     ]
   });
   const {error}=await supabase.from('discord_tickets').insert({guild_id:interaction.guildId,channel_id:channel.id,opener_user_id:interaction.user.id,opener_tag:interaction.user.tag,category});
