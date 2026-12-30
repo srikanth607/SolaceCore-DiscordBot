@@ -520,7 +520,6 @@ async function createTicket(interaction, topic, category='general') {
     components:[ticketControls,priorityMenu,closeControls],
     allowedMentions:{users:[interaction.user.id]}
   });
-      return i.reply({ephemeral:true,embeds:[embed('🎫 Ticket Details','**Opened by:** <@'+ticket.opener_user_id+'>\n**Category:** '+clean(ticket.category,100)+'\n**Priority:** '+ticketPriorityLabel(ticket.priority)+'\n**Claimed by:** '+(ticket.claimed_by?'<@'+ticket.claimed_by+'>':'Not claimed')+'\n**Created:** '+(ticket.created_at?new Date(ticket.created_at).toUTCString():'Unknown')+'\n**Status:** '+clean(ticket.status||'OPEN',20))]});
   return interaction.reply({content:`Your private ticket is ready: ${channel}`,ephemeral:true});
 }
 
