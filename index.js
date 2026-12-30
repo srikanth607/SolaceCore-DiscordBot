@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import {
   Client, GatewayIntentBits, Partials, EmbedBuilder, ChannelType, PermissionFlagsBits,
-  SlashCommandBuilder, REST, Routes, ActionRowBuilder, ButtonBuilder, ButtonStyle
+  SlashCommandBuilder, REST, Routes, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder
 } from 'discord.js';
 import { createClient } from '@supabase/supabase-js';
 
@@ -232,6 +232,27 @@ async function setupGuild(interaction) {
 }
 const LEADERBOARD_CHANNEL_ID = env.DISCORD_LEADERBOARD_CHANNEL_ID || '1577585154178682960';
 const TICKET_PANEL_CHANNEL_ID = env.DISCORD_TICKET_PANEL_CHANNEL_ID || '1577586400730026034';
+const MINECRAFT_RANKS_CHANNEL_ID = '1584773769313124413';
+const MINECRAFT_RANKS = ["MEMBER","VIP","VIP_PLUS","MVP","MVP_PLUS","ELITE","ELITE_PLUS","HERO","HERO_PLUS","LEGEND","LEGEND_PLUS","MYTHIC","MYTHIC_PLUS","TITAN","TITAN_PLUS","CHAMPION","CHAMPION_PLUS","NOBLE","NOBLE_PLUS","KNIGHT","KNIGHT_PLUS","PALADIN","PALADIN_PLUS","WARRIOR","WARRIOR_PLUS","GUARDIAN","GUARDIAN_PLUS","SENTINEL","SENTINEL_PLUS","RANGER","RANGER_PLUS","ASSASSIN","ASSASSIN_PLUS","MAGE","MAGE_PLUS","ARCHON","ARCHON_PLUS","OVERLORD","OVERLORD_PLUS","EMPYREAN","EMPYREAN_PLUS","CELESTIAL","CELESTIAL_PLUS","DIVINE","DIVINE_PLUS","IMMORTAL","IMMORTAL_PLUS","MOD","TRIAL_MOD","SENIOR_MOD","ADMIN","SENIOR_ADMIN","MANAGER","COMMUNITY_MANAGER","DEVELOPER","BUILDER","CO_OWNER","OWNER","HELPER","EVENT_MANAGER"];
+
+async function syncMinecraftRanksPost() {
+  const channel=await client.channels.fetch(MINECRAFT_RANKS_CHANNEL_ID).catch(()=>null);
+  if(!channel?.isTextBased()||!channel.messages) throw new Error('Configured Minecraft ranks channel is unavailable or not text-based.');
+  const fields=[
+    {name:'🌱 Player & Donor Ranks',value:MINECRAFT_RANKS.slice(0,20).map((rank,n)=>'**'+(n+1)+'.** '+rank.replaceAll('_',' ')).join('\n')},
+    {name:'⚔️ Progression Ranks',value:MINECRAFT_RANKS.slice(20,40).map((rank,n)=>'**'+(n+21)+'.** '+rank.replaceAll('_',' ')).join('\n')},
+    {name:'🛡️ Staff & Leadership Ranks',value:MINECRAFT_RANKS.slice(40).map((rank,n)=>'**'+(n+41)+'.** '+rank.replaceAll('_',' ')).join('\n')}
+  ];
+  const card=embed('⛏️ SolaceCore Minecraft Rank Catalogue','All 60 ranks configured in the SolaceCore rank catalogue. Rank names are shown in progression order.')
+    .addFields(fields)
+    .setFooter({text:'SolaceCore • minecraft-ranks-auto'})
+    .setTimestamp();
+  const recent=await channel.messages.fetch({limit:50}).catch(()=>null);
+  const existing=recent?.find(message=>message.author.id===client.user.id&&message.embeds.some(item=>item.footer?.text==='SolaceCore • minecraft-ranks-auto'));
+  if(existing) await existing.edit({embeds:[card],allowedMentions:{parse:[]}});
+  else await channel.send({embeds:[card],allowedMentions:{parse:[]}});
+}
+
 
 async function syncLeaderboardPost() {
   const channel=await client.channels.fetch(LEADERBOARD_CHANNEL_ID).catch(()=>null);
@@ -836,6 +857,7 @@ client.once('clientReady',async()=>{
   catch(e){logError('register commands',e);}
   await ensureTicketPanel().catch(e=>logError('ticket panel setup',e));
   await syncLeaderboardPost().catch(e=>logError('leaderboard sync',e));
+  await syncMinecraftRanksPost().catch(e=>logError('Minecraft ranks post',e));
   setInterval(()=>syncLeaderboardPost().catch(e=>logError('leaderboard sync',e)),300000);
   await postEventMirror().catch(e=>logError('event sync',e));
   await processEventDeletionQueue().catch(e=>logError('event deletion queue',e));
