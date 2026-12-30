@@ -447,13 +447,13 @@ async function ensureTicketPanel() {
   const matches=[...recent.values()].filter(isPanel).sort((a,b)=>a.createdTimestamp-b.createdTimestamp);
   if(!existing) existing=matches[0]||null;
   const panel=embed('SolaceCore Support Centre',
-    '**Need help? You are in the right place.**\\n\\n'+
-    'Choose the closest matching topic from the **Minecraft** or **Discord** menu. Each option explains what it covers. Use the page buttons to see every topic.\\n\\n'+
-    '**Not sure which one to pick?** Choose General Help or Other Issue — staff can redirect your ticket.\\n\\n'+
-    '**What happens next**\\n'+
-    '1. Select one topic.\\n'+
-    '2. A private ticket opens for you and the support team.\\n'+
-    '3. Explain what happened and include useful screenshots or error messages.\\n\\n'+
+    '**Need help? You are in the right place.**\n\n'+
+    'Choose the closest matching topic from the **Minecraft** or **Discord** menu. Each option explains what it covers. Use the page buttons to see every topic.\n\n'+
+    '**Not sure which one to pick?** Choose General Help or Other Issue — staff can redirect your ticket.\n\n'+
+    '**What happens next**\n'+
+    '1. Select one topic.\n'+
+    '2. A private ticket opens for you and the support team.\n'+
+    '3. Explain what happened and include useful screenshots or error messages.\n\n'+
     '**Privacy:** Never share passwords, login codes, recovery keys or payment details. Staff will never ask for them.'
   ).addFields(
     {name:'⛏️ Minecraft help',value:'Joining • Ranks • Store • Survival • Lifesteal • Prison • OneBlock • Reports',inline:true},
@@ -585,7 +585,7 @@ async function handleInteraction(i) {
     await supabase.from('discord_security_incidents').insert({guild_id:i.guildId,incident_type:'VERIFICATION_COMPLETE',actor_user_id:i.user.id,severity:'LOW',details:{roleId}});
     return i.reply({content:'✅ Verification complete. Welcome to SolaceCore!',ephemeral:true});
   }
-  if(i.isButton()&&i.customId==='solace_ticket_guide') return i.reply({ephemeral:true,embeds:[embed('How SolaceCore tickets work','**1. Choose a topic** from the Minecraft or Discord menu. Each option includes a short explanation.\\n\\n**2. Explain the issue** in the private channel that opens. Include the relevant username, what you were trying to do, what happened, and any useful screenshot or error message.\\n\\n**3. Wait for staff** — a team member can claim the ticket and help you. Please keep replies in the same ticket.\\n\\n**Choose General Help or Other Issue** if you are unsure. Staff can move your request to the right place.\\n\\n**Account safety:** Never share passwords, one-time codes, recovery keys or payment details.') ]});
+  if(i.isButton()&&i.customId==='solace_ticket_guide') return i.reply({ephemeral:true,embeds:[embed('How SolaceCore tickets work','**1. Choose a topic** from the Minecraft or Discord menu. Each option includes a short explanation.\n\n**2. Explain the issue** in the private channel that opens. Include the relevant username, what you were trying to do, what happened, and any useful screenshot or error message.\n\n**3. Wait for staff** — a team member can claim the ticket and help you. Please keep replies in the same ticket.\n\n**Choose General Help or Other Issue** if you are unsure. Staff can move your request to the right place.\n\n**Account safety:** Never share passwords, one-time codes, recovery keys or payment details.') ]});
   if(i.isButton()&&i.customId==='solace_ticket_mine') {
     const {data,error}=await supabase.from('discord_tickets').select('channel_id,category,created_at').eq('guild_id',i.guildId).eq('opener_user_id',i.user.id).eq('status','OPEN').order('created_at',{ascending:false}).limit(10);
     if(error) throw error;
