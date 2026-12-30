@@ -1092,7 +1092,7 @@ installAdvancedFeatures(client,supabase,guildId,env.DISCORD_BOT_TOKEN,logError);
 
 client.once('clientReady',async()=>{
   console.log(`[SolaceCore Discord] Online as ${client.user.tag}`);
-  const emojiGuild=await client.guilds.fetch({guild:guildId,force:true}).catch(e=>{logError('target guild fetch for custom emojis',e);return null;});
+  const emojiGuild=await client.guilds.fetch(guildId,{force:true}).catch(e=>{logError('target guild fetch for custom emojis',e);return null;});
   if(emojiGuild) {
     const fetched=await emojiGuild.emojis.fetch({force:true}).catch(e=>{logError('target guild custom emoji fetch',e);return null;});
     customEmojiPool=fetched?[...fetched.values()]:[...emojiGuild.emojis.cache.values()];
