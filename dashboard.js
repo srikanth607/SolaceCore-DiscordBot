@@ -96,7 +96,7 @@ async function processEventMirror(){
    const live=!ended&&(status==='LIVE'||(startMs&&startMs<=Date.now()));
    const embed={
     title:safe(event.title,256)||'SolaceCore Event',
-    description:(safe(event.description,3500)||'Event details on the SolaceCore website.')+'\n\n[View SolaceCore events]('+env.SOLACE_WEBSITE_URL?.replace(/\\/$/,'')+'/#events)',
+    description:(safe(event.description,3500)||'Event details on the SolaceCore website.')+'\n\n[View SolaceCore events]('+((env.SOLACE_WEBSITE_URL||'https://solacecore.onrender.com').replace(/\/$/,''))+'/#events)',
     color:ended?0x788797:live?0x39c987:0x67d5ff,
     fields:[
      {name:'Status',value:ended?'COMPLETED':live?'LIVE':'SCHEDULED',inline:true},
