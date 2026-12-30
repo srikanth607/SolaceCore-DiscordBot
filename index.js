@@ -648,7 +648,12 @@ Your completed application goes to the private staff review channel. Shortlisted
     if(!review?.isTextBased()||typeof review.send!=='function') return i.editReply({content:'Applications are temporarily unavailable because the private review channel is not configured. Please contact a server administrator.',ephemeral:true});
     const {data:existing,error:lookupError}=await supabase.from('discord_staff_applications').select('id,application_channel_id,status').eq('guild_id',i.guildId).eq('discord_user_id',i.user.id).in('status',['DRAFT','SUBMITTED','REVIEWING','INTERVIEW','ON_HOLD']).limit(1);
     if(lookupError) throw lookupError;
-    if(existing?.length) return i.editReply({content:existing[0].application_channel_id?'You already have an active application: <#'+existing[0].application_channel_id+'>. Continue there.':'You already have an active staff application. Please wait for the team to review it.',ephemeral:true});
+    if(existing?.length) {
+      const active=existing[0];
+      if(active.application_channel_id) return i.editReply({content:'You already have an active application: <#'+active.application_channel_id+'>. Continue there.'});
+      if(active.status==='SUBMITTED') return i.editReply({content:'Your earlier application has been routed to the private staff review queue. You do not need to apply again.'});
+      return i.editReply({content:'Your application is already being recovered for the staff team. Please wait a moment and contact management if no private ticket appears.'});
+    }
     const reviewerRoles=STAFF_APPLICATION_REVIEWER_ROLE_IDS.map(id=>i.guild.roles.cache.get(id)).filter(Boolean);
     const parent=await i.guild.channels.fetch('1587774018662961224').catch(()=>null);
     if(!reviewerRoles.length||!parent||parent.type!==ChannelType.GuildCategory) return i.editReply({content:'The private application category or designated reviewer roles are unavailable. Please contact management.',ephemeral:true});
@@ -1031,13 +1036,7 @@ Your application is private and only the designated application reviewers can ac
       return i.reply({content:'Staff application panel updated in '+channel+'.'+(reviewChannel?' Private reviews will go to '+reviewChannel+'.':' The existing private review-channel setting was kept.')+' The panel now includes clearer eligibility, application questions, guidelines and staff review controls.',ephemeral:true});
     }
     if(cmd==='apply') {
-      const position=clean(i.options.getString('position'),80), mc=clean(i.options.getString('minecraft_username'),16), answers=clean(i.options.getString('answers'),1800);
-      const {data:existing,error:lookupError}=await supabase.from('discord_staff_applications').select('id').eq('guild_id',i.guildId).eq('discord_user_id',i.user.id).in('status',['SUBMITTED','REVIEWING','INTERVIEW','ON_HOLD']).limit(1);
-      if(lookupError) throw lookupError;
-      if(existing?.length) return i.reply({content:'You already have an active staff application. Please wait for the team to review it.',ephemeral:true});
-      const {error}=await supabase.from('discord_staff_applications').insert({guild_id:i.guildId,discord_user_id:i.user.id,discord_tag:i.user.tag,minecraft_username:mc,position,answers:{response:answers}});
-      if(error) throw error;
-      return i.reply({content:'Your staff application has been submitted privately. Staff will review it in the Control Centre.',ephemeral:true});
+      return i.reply({content:'Please use the official **Apply for Staff** panel in <#1587777697864491008>. It opens your private ticket and sends your completed application to the staff review queue.',ephemeral:true});
     }
     if(cmd==='reputation') {
       const target=i.options.getUser('member'), points=i.options.getInteger('points'), reason=clean(i.options.getString('reason'),300);
@@ -1540,6 +1539,40 @@ async function ensureStaffPanelCategory() {
   console.log('[SolaceCore Discord] Staff-only panel category synced; permissions restricted to configured staff role.');
 }
 
+async function repairLegacyStaffApplicationQueue() {
+  const {data:legacy,error}=await supabase.from('discord_staff_applications')
+    .select('id,discord_user_id,discord_tag,minecraft_username,position,answers,created_at')
+    .eq('guild_id',guildId).eq('status','SUBMITTED').is('application_channel_id',null)
+    .order('created_at',{ascending:true}).limit(25);
+  if(error) throw error;
+  if(!legacy?.length) return;
+  const settings=await getSettings(guildId);
+  const reviewId=settings.staffApplicationsChannelId||settings.channels?.staffApplications;
+  const review=reviewId?await client.channels.fetch(reviewId).catch(()=>null):null;
+  if(!review?.isTextBased()||typeof review.send!=='function') throw new Error('Cannot recover legacy staff applications: private review channel is unavailable.');
+  const recent=await review.messages.fetch({limit:100});
+  let posted=0;
+  for(const app of legacy) {
+    const marker='legacy-staff-app-'+app.id;
+    const alreadyPosted=[...recent.values()].some(m=>m.author.id===client.user.id&&m.embeds.some(e=>e.footer?.text?.includes(marker)));
+    if(alreadyPosted) continue;
+    const response=clean(app.answers?.response||'No written response was saved.',1200);
+    const description='**Applicant:** <@'+app.discord_user_id+'>\\n**Discord:** '+clean(app.discord_tag,80)+'\\n**Minecraft:** '+clean(app.minecraft_username,16)+'\\n**Requested role:** '+clean(app.position,80)+'\\n**Submitted:** '+new Date(app.created_at).toISOString()+'\\n**Application ID:** '+app.id+'\\n\\n**Saved response**\\n'+response+'\\n\\n⚠️ This is an older apply submission. It did not create a private application ticket, so the original 25-question application flow was not completed.';
+    const card=embed('Legacy staff application • Needs review',description,0xe0a13a);
+    card.setFooter({text:'SolaceCore • '+marker});
+    const controls=new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('sc_staff_review_'+app.id+'_REVIEWING').setLabel('Start review').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId('sc_staff_review_'+app.id+'_INTERVIEW').setLabel('Interview').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId('sc_staff_review_'+app.id+'_ON_HOLD').setLabel('Hold').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId('sc_staff_review_'+app.id+'_APPROVED').setLabel('Accept').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId('sc_staff_review_'+app.id+'_DECLINED').setLabel('Deny').setStyle(ButtonStyle.Danger)
+    );
+    await review.send({embeds:[card],components:[controls],allowedMentions:{users:[app.discord_user_id]}});
+    posted++;
+  }
+  if(posted) console.log('[SolaceCore Discord] Recovered '+posted+' legacy staff application(s) into the private review queue.');
+}
+
 async function ensurePartnerApplicationPanel() {
   const channelId='1587778115990458440';
   const marker='solacecore-partner-panel-v1';
@@ -1650,6 +1683,7 @@ client.once('clientReady',async()=>{
   await ensureStaffPanelCategory().catch(e=>logError('staff panel category setup',e));
   await ensurePartnerApplicationPanel().catch(e=>logError('partner application panel auto-sync',e));
   await ensureStaffApplicationPanel().catch(e=>logError('staff application panel auto-sync',e));
+  await repairLegacyStaffApplicationQueue().catch(e=>logError('legacy staff application recovery',e));
   await syncLeaderboardPost().catch(e=>logError('leaderboard sync',e));
   await syncMinecraftRanksPost().catch(e=>logError('Minecraft ranks post',e));
   setInterval(()=>syncLeaderboardPost().catch(e=>logError('leaderboard sync',e)),300000);
