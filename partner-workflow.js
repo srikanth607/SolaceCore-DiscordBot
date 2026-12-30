@@ -66,6 +66,12 @@ export function installPartnerWorkflow(client,supabase,guildId,logError) {
   client.once('clientReady',()=>ensurePanel(client).catch(e=>logError('partner panel sync',e)));
   client.on('interactionCreate',async i=>{
     try {
+      if(i.isChatInputCommand() && i.commandName==='partner-panel') {
+        const allowed=i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)||i.memberPermissions?.has(PermissionFlagsBits.Administrator);
+        if(!allowed) return i.reply({content:'Only server management can refresh the partner panel.',ephemeral:true});
+        await ensurePanel(client);
+        return i.reply({content:'The partner application panel in <#'+PANEL_CHANNEL_ID+'> has been refreshed.',ephemeral:true});
+      }
       if(i.isChatInputCommand() && i.commandName==='partner-review-channel') {
         const channel=i.options.getChannel('channel',true);
         const settings=await getSettings(supabase,i.guildId);
