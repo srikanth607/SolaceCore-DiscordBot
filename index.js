@@ -183,7 +183,7 @@ async function requestModerationCase(interaction, action, target, reason, durati
       new ButtonBuilder().setCustomId('sc_mod_evidence_'+caseId).setLabel('Add information').setEmoji('📎').setStyle(ButtonStyle.Secondary)
     );
     const reviewerPings=MODERATION_REVIEWER_ROLE_IDS.map(id=>'<@&'+id+'>').join(' ');
-    const historyRow=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sc_mod_history_'+caseId).setLabel('View member history').setEmoji('📚').setStyle(ButtonStyle.Secondary));
+    const historyRow=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sc_mod_history_'+caseId).setLabel('View member history').setEmoji('📚').setStyle(ButtonStyle.Secondary),new ButtonBuilder().setCustomId('sc_mod_close_'+caseId).setLabel('Close & delete case channel').setEmoji('🔒').setStyle(ButtonStyle.Danger));
     await ticket.send({content:reviewerPings+' <@'+target.id+'> <@'+interaction.user.id+'>',embeds:[embed('SolaceCore • Moderation Case',details,0xe0a13a)],components:[controls,historyRow],allowedMentions:{roles:MODERATION_REVIEWER_ROLE_IDS,users:[target.id,interaction.user.id]}});
     const reviewMessage=await review.send({embeds:[embed('🛡️ Moderation approval required',details+'\n\n**Private case ticket:** <#'+ticket.id+'>',0xe0a13a)],components:[controls],allowedMentions:{users:[target.id,interaction.user.id]}});
     const {error:messageUpdateError}=await supabase.from('discord_moderation_cases').update({review_message_id:reviewMessage.id,updated_at:new Date().toISOString()}).eq('id',caseId);
@@ -865,6 +865,31 @@ async function handleInteraction(i) {
     if(error) throw error;
     const body=(rows||[]).map((x,n)=>'**'+(n+1)+'. '+x.action+' — '+x.status+'**\nCase: `'+x.id+'`\nReason: '+clean(x.reason,160)+'\nRequested by <@'+x.requested_by+'>'+(x.reviewed_by?' • Reviewed by <@'+x.reviewed_by+'>':'')+' • <t:'+Math.floor(new Date(x.created_at).getTime()/1000)+':R>').join('\n\n')||'No previous moderation cases found.';
     return i.reply({embeds:[embed('Moderation history • <@'+current.target_user_id+'>',body,0x263b57)],ephemeral:true});
+  }
+  if(i.isButton()&&i.customId.startsWith('sc_mod_close_')) {
+    const caseId=i.customId.slice('sc_mod_close_'.length);
+    const settings=await getSettings(i.guildId);
+    if(!await isModerationReviewer(i,settings)) return i.reply({content:'Only authorised moderation reviewers can close and delete this case channel.',ephemeral:true});
+    const {data:caseRow,error:readError}=await supabase.from('discord_moderation_cases').select('id,status,ticket_channel_id,review_channel_id,review_message_id,decision_note').eq('id',caseId).eq('guild_id',i.guildId).maybeSingle();
+    if(readError) throw readError;
+    if(!caseRow) return i.reply({content:'Moderation case not found.',ephemeral:true});
+    if(caseRow.status==='CLOSED') return i.reply({content:'This moderation case is already closed.',ephemeral:true});
+    if(!['APPROVED','DENIED','FAILED','PENDING','PROCESSING'].includes(caseRow.status)) return i.reply({content:'This case cannot be closed from its current status.',ephemeral:true});
+    await i.deferReply({ephemeral:true});
+    const {error:updateError}=await supabase.from('discord_moderation_cases').update({status:'CLOSED',decision_note:[caseRow.decision_note,'Case channel closed and deleted by '+i.user.tag+' ('+i.user.id+') at '+new Date().toISOString()].filter(Boolean).join('\n').slice(0,2000),updated_at:new Date().toISOString()}).eq('id',caseId).eq('guild_id',i.guildId);
+    if(updateError) throw updateError;
+    const reviewChannel=caseRow.review_channel_id?await i.guild.channels.fetch(caseRow.review_channel_id).catch(()=>null):null;
+    if(reviewChannel?.isTextBased()&&caseRow.review_message_id) {
+      const reviewMessage=await reviewChannel.messages.fetch(caseRow.review_message_id).catch(()=>null);
+      if(reviewMessage) {
+        const reviewEmbed=reviewMessage.embeds[0]?EmbedBuilder.from(reviewMessage.embeds[0]):embed('Moderation case closed','Case '+caseId+' has been closed.');
+        reviewEmbed.setDescription((reviewEmbed.data.description||'')+'\n\n**Case status:** 🔒 CLOSED — case channel deleted by <@'+i.user.id+'>.');
+        await reviewMessage.edit({embeds:[reviewEmbed],components:[],allowedMentions:{parse:[]}}).catch(()=>{});
+      }
+    }
+    const channel=caseRow.ticket_channel_id?await i.guild.channels.fetch(caseRow.ticket_channel_id).catch(()=>null):null;
+    if(channel) await channel.delete('Moderation case '+caseId+' closed by '+i.user.tag);
+    return i.editReply({content:'Moderation case `'+caseId+'` is now closed. Its Discord channel has been deleted; the case record and audit history remain saved.'});
   }
   if(i.isButton()&&i.customId.startsWith('sc_mod_claim_')) {
     const caseId=i.customId.slice('sc_mod_claim_'.length);
