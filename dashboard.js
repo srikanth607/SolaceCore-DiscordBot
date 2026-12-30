@@ -76,6 +76,7 @@ async function resolveEventChannel(){
  const channel=textChannels.find(x=>String(x.name).toLowerCase()==='events')
    ||textChannels.find(x=>String(x.name).toLowerCase().includes('event'));
  eventChannelCache={id:channel?.id||null,checkedAt:Date.now()};
+ if(!eventChannelCache.id)console.warn('[Discord event mirror] No #events channel found; create it with /setup or set DISCORD_EVENT_CHANNEL_ID.');
  return eventChannelCache.id;
 }
 async function processEventMirror(){
@@ -133,6 +134,16 @@ async function processEventMirror(){
  finally{eventMirrorRunning=false;}
 }
 
+async function removeLegacyEventTeamsCommand(){
+ try{
+  const commands=await discord('/applications/'+clientId+'/guilds/'+guildId+'/commands');
+  const legacy=(commands||[]).find(command=>command.name==='event-teams');
+  if(legacy){
+   await discord('/applications/'+clientId+'/guilds/'+guildId+'/commands/'+legacy.id,{method:'DELETE'});
+   console.log('[Discord Control] Removed duplicate /event-teams command; manage teams on the SolaceCore website.');
+  }
+ }catch(error){console.error('[Discord Control] Could not remove legacy /event-teams command:',error.message);}
+}
 async function staffCheck(accessToken){
  const [user,roles]=await Promise.all([
   fetch('https://discord.com/api/users/@me',{headers:{Authorization:'Bearer '+accessToken}}).then(r=>r.json()),
@@ -174,3 +185,4 @@ processEventDeletionQueue().catch(error=>console.error('[Discord deletion] queue
 setInterval(()=>processEventDeletionQueue().catch(error=>console.error('[Discord deletion] queue poll failed:',error.message)),15000);
 processEventMirror().catch(error=>console.error('[Discord event mirror] initial sync failed:',error.message));
 setInterval(()=>processEventMirror().catch(error=>console.error('[Discord event mirror] sync failed:',error.message)),15000);
+removeLegacyEventTeamsCommand();
