@@ -356,13 +356,13 @@ async function ensureTicketPanel() {
   );
   const matches=[...recent.values()].filter(isPanel).sort((a,b)=>a.createdTimestamp-b.createdTimestamp);
   if(!existing) existing=matches[0]||null;
-  const panel=embed('🎫 SolaceCore Support Centre','**One Community. One Experience.**\\nChoose a Minecraft or Discord category below to open a private support room. Our team can claim tickets and help you directly.')
+  const panel=embed('SolaceCore Support Centre','**One Community. One Experience.**\n\nChoose a category from either menu below to get help from the SolaceCore team. Every ticket opens a private room, so you can explain the issue safely and share relevant details.')
     .addFields(
-      {name:'⛏️ Minecraft Support',value:'Server access • ranks • purchases • gameplay • reports • bugs',inline:true},
-      {name:'💬 Discord Support',value:'Roles • bot • events • moderation • account linking • community',inline:true},
-      {name:'⚡ What happens next?',value:'Choose a category, explain the issue in your private ticket, and wait for a staff member.',inline:false},
-      {name:'🔒 Privacy reminder',value:'Never share passwords, one-time codes, recovery keys, or payment details.'}
-    ).setFooter({text:marker});
+      {name:'⛏️ Minecraft Support',value:'Server access, ranks, purchases, gameplay, player reports and bugs.',inline:true},
+      {name:'💬 Discord Support',value:'Roles, bot issues, events, moderation, account linking and community help.',inline:true},
+      {name:'⚡ How support works',value:'**1.** Pick a category.\n**2.** Describe the issue in your private ticket.\n**3.** A staff member will claim it and reply there.',inline:false},
+      {name:'🔒 Keep your account safe',value:'Never share passwords, one-time codes, recovery keys or payment details. Staff will never need them.',inline:false}
+    ).setFooter({text:marker+' • Private support'});
   const payload={embeds:[panel],components:ticketPanelComponents(),allowedMentions:{parse:[]}};
   if(existing) await existing.edit(payload);
   else existing=await channel.send(payload);
