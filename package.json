@@ -8,7 +8,7 @@
   },
   "scripts": {
     "start": "node index.js",
-    "check": "node --check index.js && node --check dashboard.js",
+    "check": "node --check index.js && node --check dashboard.js && node --check advanced-features.js && node --check public/dashboard.js",
     "dashboard": "node dashboard.js"
   },
   "dependencies": {
