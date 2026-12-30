@@ -557,7 +557,7 @@ Want your Discord community to become an official SolaceCore partner? Submit an 
       const {data:dupe,error:dupeError}=await supabase.from('discord_partners').select('id,status').eq('guild_id',guildId).eq('invite_code',code).in('status',['PENDING','APPROVED','PAUSED']).maybeSingle();
       if(dupeError)throw dupeError;
       if(dupe)return i.reply({content:'This invite is already submitted or listed as a partner.',ephemeral:true});
-      const fullDescription=description+'\\n\\n**Community activity:** '+activity+'\\n**Partnership goals:** '+reason;
+      const fullDescription=description+'\n\n**Community activity:** '+activity+'\n**Partnership goals:** '+reason;
       const {data:app,error}=await supabase.from('discord_partners').insert({guild_id:guildId,applicant_user_id:i.user.id,server_name:name,invite_url:invite,invite_code:code,description:fullDescription,status:'PENDING'}).select('id').single();
       if(error)throw error;
       const cfg=await supabase.from('discord_guild_settings').select('settings').eq('guild_id',guildId).maybeSingle();if(cfg.error)throw cfg.error;
