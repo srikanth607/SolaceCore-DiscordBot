@@ -1567,7 +1567,7 @@ async function repairLegacyStaffApplicationQueue() {
   const {data:legacy,error}=await supabase.from('discord_staff_applications')
     .select('id,discord_user_id,discord_tag,minecraft_username,position,answers,created_at,status,application_type')
     .eq('guild_id',guildId).eq('application_mode','LEGACY').neq('status','DRAFT')
-    .is('application_channel_id',null).order('created_at',{ascending:true}).limit(25);
+    .order('created_at',{ascending:true}).limit(25);
   if(error) throw error;
   if(!legacy?.length) return;
   const settings=await getSettings(guildId);
@@ -1578,7 +1578,7 @@ async function repairLegacyStaffApplicationQueue() {
   let posted=0,updated=0;
   for(const app of legacy) {
     const marker='legacy-staff-app-'+app.id;
-    const existing=[...recent.values()].find(m=>m.author.id===client.user.id&&m.embeds.some(e=>e.footer?.text?.includes(marker)));
+    const existing=[...recent.values()].find(m=>m.author.id===client.user.id&&m.embeds.some(e=>e.footer?.text?.includes(marker)||e.description?.includes(app.id)));
     const statusLabel=String(app.status||'SUBMITTED').replace('_',' ');
     const response=clean(app.answers?.response||'No written response was saved.',1200);
     const description='**Applicant:** <@'+app.discord_user_id+'>\\n**Discord:** '+clean(app.discord_tag,80)+'\\n**Category:** '+clean(app.application_type||'Discord Staff',80)+'\\n**Minecraft:** '+clean(app.minecraft_username,16)+'\\n**Requested role:** '+clean(app.position,80)+'\\n**Submitted:** '+new Date(app.created_at).toISOString()+'\\n**Application ID:** '+app.id+'\\n**Review status:** **'+statusLabel+'**\\n\\n**Saved response**\\n'+response+'\\n\\n⚠️ Older application record: the original application did not use the current question flow.';
