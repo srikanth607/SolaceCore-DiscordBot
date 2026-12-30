@@ -28,6 +28,7 @@ const embed = (title, description, color=0x67d5ff) =>
 const logError = (where, error) => console.error('[SolaceCore Discord]', where, error?.message || error);
 const commands = [
   new SlashCommandBuilder().setName('setup').setDescription('Create missing SolaceCore Discord channels and roles').setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
+  new SlashCommandBuilder().setName('verify-setup').setDescription('Create or update the member verification panel').addChannelOption(o=>o.setName('channel').setDescription('Channel for the verification panel').addChannelTypes(ChannelType.GuildText).setRequired(true)).addRoleOption(o=>o.setName('verified_role').setDescription('Role granted after verification').setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder().setName('server').setDescription('Show Minecraft server status and online count'),
   new SlashCommandBuilder().setName('links').setDescription('Show official SolaceCore websites and community links'),
   new SlashCommandBuilder().setName('events').setDescription('Show upcoming SolaceCore events'),
@@ -393,6 +394,17 @@ async function handleInteraction(i) {
     return createTicket(i,item[1],item[0]);
   }
   if(i.isButton()&&i.customId==='solace_ticket_open') return createTicket(i,'General support','general');
+  if(i.isButton()&&i.customId==='solace_verify') {
+    const settings=await getSettings(i.guildId),roleId=settings.verificationRoleId;
+    if(!roleId) return i.reply({content:'Verification is not configured yet. Please contact a server administrator.',ephemeral:true});
+    const member=await i.guild.members.fetch(i.user.id);
+    if(member.roles.cache.has(roleId)) return i.reply({content:'You are already verified. Welcome to SolaceCore!',ephemeral:true});
+    const role=i.guild.roles.cache.get(roleId);
+    if(!role||!role.editable) return i.reply({content:'The verification role is unavailable or is above the bot role. Please contact an administrator.',ephemeral:true});
+    await member.roles.add(role,'SolaceCore member verification');
+    await supabase.from('discord_security_incidents').insert({guild_id:i.guildId,incident_type:'VERIFICATION_COMPLETE',actor_user_id:i.user.id,severity:'LOW',details:{roleId}});
+    return i.reply({content:'✅ Verification complete. Welcome to SolaceCore!',ephemeral:true});
+  }
   if(i.isButton()&&i.customId==='solace_ticket_guide') return i.reply({ephemeral:true,content:'Choose a category, explain the issue clearly, and include relevant screenshots or error messages. Never share passwords, one-time codes, or recovery keys.'});
   if(i.isButton()&&i.customId==='solace_ticket_mine') {
     const {data,error}=await supabase.from('discord_tickets').select('channel_id,category,created_at').eq('guild_id',i.guildId).eq('opener_user_id',i.user.id).eq('status','OPEN').order('created_at',{ascending:false}).limit(10);
@@ -508,6 +520,18 @@ async function handleInteraction(i) {
   if(!i.isChatInputCommand()) return;
   const cmd=i.commandName;
   try {
+    if(cmd==='verify-setup') {
+      const channel=i.options.getChannel('channel'),role=i.options.getRole('verified_role');
+      if(!channel?.isTextBased()||!role) return i.reply({content:'Choose a text channel and a valid verified-member role.',ephemeral:true});
+      if(!role.editable) return i.reply({content:'Move the SolaceCore bot role above the verified-member role, then try again.',ephemeral:true});
+      const settings=await getSettings(i.guildId);
+      settings.verificationChannelId=channel.id;
+      settings.verificationRoleId=role.id;
+      await saveSettings(settings,i.user.id,i.guildId);
+      const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('solace_verify').setLabel('Verify Me').setStyle(ButtonStyle.Success).setEmoji('✅'));
+      await channel.send({embeds:[embed('🔐 SolaceCore Member Verification','Welcome to SolaceCore! Press **Verify Me** below to receive the verified-member role and unlock the community.',0x67d5ff)],components:[row]});
+      return i.reply({content:'Verification panel posted in '+channel+'. Verified role: '+role+'.',ephemeral:true});
+    }
     if(cmd==='links') {
       const links=[
         '[SolaceCore Website]('+websiteUrl+')',
