@@ -2086,8 +2086,28 @@ client.once('clientReady',async()=>{
   } else console.error('[SolaceCore Discord] Could not resolve the configured Discord guild for custom emojis.');
   await syncBotHeartbeat().catch(e=>logError('heartbeat',e));
   setInterval(()=>syncBotHeartbeat().catch(e=>logError('heartbeat',e)),30000);
-  try { const rest=new REST({version:'10'}).setToken(env.DISCORD_BOT_TOKEN); await rest.put(Routes.applicationGuildCommands(client.user.id,guildId),{body:commands}); console.log('[SolaceCore Discord] Guild slash commands registered.'); }
-  catch(e){logError('register commands',e);}
+  try {
+    const rest=new REST({version:'10'}).setToken(env.DISCORD_BOT_TOKEN);
+    const route=Routes.applicationGuildCommands(client.user.id,guildId);
+    const current=await rest.get(route);
+    const signature=x=>JSON.stringify({
+      description:x.description,
+      default_member_permissions:x.default_member_permissions??null,
+      options:(x.options||[]).map(o=>({name:o.name,description:o.description,type:o.type,required:!!o.required,min_value:o.min_value??null,max_value:o.max_value??null,min_length:o.min_length??null,max_length:o.max_length??null,choices:o.choices||[]} ))
+    });
+    const byName=new Map(current.map(x=>[x.name,x]));
+    let updated=0;
+    const missing=[];
+    for(const desired of commands) {
+      const existing=byName.get(desired.name);
+      if(!existing) { missing.push(desired.name); continue; }
+      if(signature(existing)!==signature(desired)) {
+        await rest.patch(Routes.applicationGuildCommand(client.user.id,guildId,existing.id),{body:desired});
+        updated++;
+      }
+    }
+    console.log('[SolaceCore Discord] Slash commands reconciled without bulk overwrite; '+updated+' updated, '+missing.length+' new command(s) awaiting Discord command-create quota reset.');
+  } catch(e){logError('register commands',e);}
   await ensureTicketPanel().catch(e=>logError('ticket panel setup',e));
   await ensureStaffPanelCategory().catch(e=>logError('staff panel category setup',e));
   await ensurePartnerApplicationPanel().catch(e=>logError('partner application panel auto-sync',e));
