@@ -29,6 +29,7 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
     new SlashCommandBuilder().setName('giveaway-winner').setDescription('Select a challenge winner from valid entries').addStringOption(o=>o.setName('giveaway_id').setDescription('Giveaway ID').setRequired(true)).addUserOption(o=>o.setName('member').setDescription('Winner (must have entered)').setRequired(true)),
     new SlashCommandBuilder().setName('community-welcome').setDescription('Configure welcome and farewell messages').addChannelOption(o=>o.setName('channel').setDescription('Welcome/farewell channel').addChannelTypes(ChannelType.GuildText).setRequired(true)).addStringOption(o=>o.setName('welcome').setDescription('Welcome message; use {user}, {server}, {count}').setMaxLength(800).setRequired(true)).addStringOption(o=>o.setName('farewell').setDescription('Farewell message; use {user}, {server}, {count}').setMaxLength(800).setRequired(true)),
     new SlashCommandBuilder().setName('partner-apply').setDescription('Apply to become an official SolaceCore partner').addStringOption(o=>o.setName('server_name').setDescription('Your Discord server name').setMaxLength(80).setRequired(true)).addStringOption(o=>o.setName('invite').setDescription('Permanent Discord invite link').setMaxLength(200).setRequired(true)).addStringOption(o=>o.setName('description').setDescription('Tell us about your community').setMaxLength(500).setRequired(true)),
+    new SlashCommandBuilder().setName('partner-panel').setDescription('Post the public partner application panel').addChannelOption(o=>o.setName('channel').setDescription('Channel to post the panel in').addChannelTypes(ChannelType.GuildText).setRequired(true)),
     new SlashCommandBuilder().setName('partner-review').setDescription('Approve or reject a partner application').addStringOption(o=>o.setName('application_id').setDescription('Application ID').setRequired(true)).addBooleanOption(o=>o.setName('approve').setDescription('Approve this application').setRequired(true)).addStringOption(o=>o.setName('note').setDescription('Optional review note').setMaxLength(300).setRequired(false)),
     new SlashCommandBuilder().setName('partner-channel').setDescription('Set the channel for automatic partner announcements').addChannelOption(o=>o.setName('channel').setDescription('Partner announcement channel').addChannelTypes(ChannelType.GuildText).setRequired(true)),
     new SlashCommandBuilder().setName('partner-review-channel').setDescription('Set the private staff channel for partner applications').addChannelOption(o=>o.setName('channel').setDescription('Staff review channel').addChannelTypes(ChannelType.GuildText).setRequired(true)),
@@ -184,6 +185,14 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
         const {error:saveError}=await supabase.from('discord_guild_settings').upsert({guild_id:guildId,settings,updated_by:i.user.id,updated_at:new Date().toISOString()},{onConflict:'guild_id'});
         if(saveError)throw saveError;
         return i.reply({content:'Welcome and farewell messages saved for '+channel+'. Use {user}, {server}, and {count} in either message.',ephemeral:true});
+      }
+      if(i.commandName==='partner-panel'){
+        if(!await staff(i,supabase,guildId))return i.reply({content:'Staff permission is required.',ephemeral:true});
+        const channel=i.options.getChannel('channel');
+        const panel=card('SolaceCore Partner Programme','**Grow together. Build stronger communities.**\n\nWant your Discord community to become an official SolaceCore partner? Submit an application for our team to review.\n\n**What to include**\n• Your server name\n• A valid Discord invite link\n• A short description of your community\n\n**What happens next?**\n1. Submit your application using **/partner-apply**.\n2. Our staff team reviews the details.\n3. If approved, your server is featured in our partner announcements and directory.\n\n**Please note:** Partnerships are reviewed periodically and approval is not guaranteed. Keep your invite active and follow Discord's community guidelines.');
+        const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sc_partner_apply_info').setLabel('How to apply').setStyle(ButtonStyle.Primary));
+        const msg=await channel.send({embeds:[panel],components:[row],allowedMentions:{parse:[]}});
+        return i.reply({content:'Partner application panel posted in '+channel+' (message '+msg.id+').',ephemeral:true});
       }
       if(i.commandName==='partner-apply'){
         const name=safe(i.options.getString('server_name'),80),invite=safe(i.options.getString('invite'),200),description=safe(i.options.getString('description'),500);
@@ -375,6 +384,9 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
       if(saveError)throw saveError;
       await i.message.edit({components:[]}).catch(()=>{});
       return i.reply({content:'Thank you. Your support rating has been saved.',ephemeral:true});
+    }
+    if(i.isButton()&&i.customId==='sc_partner_apply_info'){
+      return i.reply({content:'To apply, run **/partner-apply** and enter your server name, Discord invite link and a short community description. You will receive a private confirmation after submitting.',ephemeral:true});
     }
     if(i.isButton()&&i.customId.startsWith('sc_giveaway_')){
       const id=i.customId.slice('sc_giveaway_'.length);
