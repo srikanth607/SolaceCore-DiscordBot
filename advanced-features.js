@@ -1,6 +1,6 @@
 import {
   SlashCommandBuilder, REST, Routes, EmbedBuilder, ActionRowBuilder,
-  ButtonBuilder, ButtonStyle, PermissionFlagsBits, ChannelType
+  ButtonBuilder, ButtonStyle, PermissionFlagsBits, ChannelType, ModalBuilder, TextInputBuilder, TextInputStyle
 } from 'discord.js';
 
 const safe=(v,n=1000)=>String(v??'').replace(/[\u0000-\u001f]/g,' ').trim().slice(0,n);
@@ -405,7 +405,44 @@ Want your Discord community to become an official SolaceCore partner? Submit an 
       return i.reply({content:'Thank you. Your support rating has been saved.',ephemeral:true});
     }
     if(i.isButton()&&i.customId==='sc_partner_apply_info'){
-      return i.reply({content:'To apply, run **/partner-apply** and enter your server name, Discord invite link and a short community description. You will receive a private confirmation after submitting.',ephemeral:true});
+      const modal=new ModalBuilder().setCustomId('sc_partner_apply_modal').setTitle('SolaceCore Partner Application');
+      const fields=[
+        ['partner_server','Server name','Your Discord community name',TextInputStyle.Short,80],
+        ['partner_invite','Permanent invite','https://discord.gg/your-invite',TextInputStyle.Short,200],
+        ['partner_about','About your server','What is your community about? Who is it for?',TextInputStyle.Paragraph,900],
+        ['partner_activity','Community activity','What activities, events or features do you offer?',TextInputStyle.Paragraph,700],
+        ['partner_reason','Why partner?','How would partnering with SolaceCore benefit both communities?',TextInputStyle.Paragraph,700]
+      ];
+      modal.addComponents(...fields.map(([id,label,placeholder,style,max])=>new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId(id).setLabel(label).setPlaceholder(placeholder).setStyle(style).setMaxLength(max).setRequired(true))));
+      return i.showModal(modal);
+    }
+    if(i.isModalSubmit()&&i.customId==='sc_partner_apply_modal'){
+      const name=safe(i.fields.getTextInputValue('partner_server'),80);
+      const invite=safe(i.fields.getTextInputValue('partner_invite'),200);
+      const description=safe(i.fields.getTextInputValue('partner_about'),900);
+      const activity=safe(i.fields.getTextInputValue('partner_activity'),700);
+      const reason=safe(i.fields.getTextInputValue('partner_reason'),700);
+      let inviteUrl;try{inviteUrl=new URL(invite);}catch{return i.reply({content:'Please provide a valid Discord invite URL.',ephemeral:true});}
+      const host=inviteUrl.hostname.toLowerCase().replace(/^www\\./,'');
+      const parts=inviteUrl.pathname.split('/').filter(Boolean);
+      const validHost=['discord.gg','discord.com','discordapp.com'].includes(host);
+      const validPath=host==='discord.gg'?parts.length===1:parts.length===2&&parts[0]==='invite';
+      const code=validPath?parts[parts.length-1]:'';
+      if(!['http:','https:'].includes(inviteUrl.protocol)||!validHost||!code||!/^[A-Za-z0-9-]+$/.test(code))return i.reply({content:'Please provide a valid Discord invite URL.',ephemeral:true});
+      const {data:existing,error:lookupError}=await supabase.from('discord_partners').select('id,status').eq('guild_id',guildId).eq('applicant_user_id',i.user.id).in('status',['PENDING','APPROVED','PAUSED']).limit(1);
+      if(lookupError)throw lookupError;
+      if(existing?.length)return i.reply({content:'You already have an active partner application or listing.',ephemeral:true});
+      const {data:dupe,error:dupeError}=await supabase.from('discord_partners').select('id,status').eq('guild_id',guildId).eq('invite_code',code).in('status',['PENDING','APPROVED','PAUSED']).maybeSingle();
+      if(dupeError)throw dupeError;
+      if(dupe)return i.reply({content:'This invite is already submitted or listed as a partner.',ephemeral:true});
+      const fullDescription=description+'\\n\\n**Community activity:** '+activity+'\\n**Partnership goals:** '+reason;
+      const {data:app,error}=await supabase.from('discord_partners').insert({guild_id:guildId,applicant_user_id:i.user.id,server_name:name,invite_url:invite,invite_code:code,description:fullDescription,status:'PENDING'}).select('id').single();
+      if(error)throw error;
+      const cfg=await supabase.from('discord_guild_settings').select('settings').eq('guild_id',guildId).maybeSingle();if(cfg.error)throw cfg.error;
+      const reviewId=cfg.data?.settings?.partnerReviewChannelId;
+      const review=reviewId?await client.channels.fetch(reviewId).catch(()=>null):null;
+      if(review?.isTextBased())await review.send({embeds:[card('🤝 Partner application: '+name,'**Applicant:** <@'+i.user.id+'>\\n**Invite:** '+invite+'\\n**About:** '+description+'\\n**Activity:** '+activity+'\\n**Partnership goals:** '+reason+'\\n**Application ID:** '+app.id)],allowedMentions:{users:[i.user.id]}});
+      return i.reply({content:'Your partner application has been submitted privately for staff review. ID: '+app.id,ephemeral:true});
     }
     if(i.isButton()&&i.customId.startsWith('sc_giveaway_')){
       const id=i.customId.slice('sc_giveaway_'.length);
