@@ -225,7 +225,7 @@ async function setupGuild(interaction) {
     modLogs:await ensureText('mod-logs',staff,'Moderation audit log.')
   };
   channels.voice=await ensureVoice('Community Voice',community);
-  const settings={channels,roles,eventChannelId:channels.events,announcementChannelId:channels.announcements,chatRelayChannelId:channels.minecraftChat,modLogChannelId:channels.modLogs,ticketCategoryId:support.id,suggestionChannelId:channels.suggestions,setupCompletedAt:new Date().toISOString()};
+  const settings={channels,roles,eventChannelId:channels.events,announcementChannelId:channels.announcements,chatRelayChannelId:channels.minecraftChat,modLogChannelId:channels.modLogs,ticketCategoryId:'1587777792353771570',suggestionChannelId:channels.suggestions,setupCompletedAt:new Date().toISOString()};
   await saveSettings(settings,interaction.user.id);
   const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('solace_ticket_open').setLabel('Open a Support Ticket').setStyle(ButtonStyle.Primary).setEmoji('🎫'));
   const ticketChannel=await guild.channels.fetch(channels.tickets);
@@ -473,7 +473,13 @@ async function ensureTicketPanel() {
 }
 
 async function createTicket(interaction, topic, category='general') {
-  const s=await getSettings(); const parent=s.ticketCategoryId;
+  const s=await getSettings();
+  const parent='1587777792353771570';
+  const ticketCategory=await interaction.guild.channels.fetch(parent).catch(()=>null);
+  if(!ticketCategory||ticketCategory.type!==ChannelType.GuildCategory) {
+    return interaction.reply({content:'The configured ticket category is missing or is not a category. Please contact the server team.',ephemeral:true});
+  }
+  if(s.ticketCategoryId!==parent) { s.ticketCategoryId=parent; await saveSettings(s,client.user.id,interaction.guildId); }
   const existing=await supabase.from('discord_tickets').select('channel_id').eq('guild_id',interaction.guildId).eq('opener_user_id',interaction.user.id).eq('status','OPEN').maybeSingle();
   if(existing.data?.channel_id) return interaction.reply({content:`You already have an open ticket: <#${existing.data.channel_id}>`,ephemeral:true});
   const channel=await interaction.guild.channels.create({
