@@ -472,56 +472,79 @@ async function ensureTicketPanel() {
   console.log('[SolaceCore Discord] Ticket panel synced; one persistent panel is active.');
 }
 
+const ticketCreationLocks = new Set();
 async function createTicket(interaction, topic, category='general') {
   await interaction.deferReply({ephemeral:true});
-  const s=await getSettings();
-  const parent='1587777792353771570';
-  const ticketCategory=await interaction.guild.channels.fetch(parent).catch(()=>null);
-  if(!ticketCategory||ticketCategory.type!==ChannelType.GuildCategory) {
-    return interaction.editReply({content:'The configured ticket category is missing or is not a category. Please contact the server team.',ephemeral:true});
+  const lockKey=interaction.guildId+':'+interaction.user.id;
+  if(ticketCreationLocks.has(lockKey)) return interaction.editReply({content:'Your ticket is already being created. Please wait a moment.',ephemeral:true});
+  ticketCreationLocks.add(lockKey);
+  let channel=null;
+  let ticketRecordCreated=false;
+  try {
+    const s=await getSettings();
+    const parent='1587777792353771570';
+    const ticketCategory=await interaction.guild.channels.fetch(parent).catch(()=>null);
+    if(!ticketCategory||ticketCategory.type!==ChannelType.GuildCategory) {
+      return interaction.editReply({content:'The configured ticket category is missing or is not a category. Please contact the server team.',ephemeral:true});
+    }
+    if(s.ticketCategoryId!==parent) { s.ticketCategoryId=parent; await saveSettings(s,client.user.id,interaction.guildId); }
+    const existing=await supabase.from('discord_tickets').select('channel_id').eq('guild_id',interaction.guildId).eq('opener_user_id',interaction.user.id).eq('status','OPEN').maybeSingle();
+    if(existing.error) throw existing.error;
+    if(existing.data?.channel_id) {
+      const activeChannel=await interaction.guild.channels.fetch(existing.data.channel_id).catch(()=>null);
+      if(activeChannel) return interaction.editReply({content:'You already have an open ticket: '+activeChannel+'.',ephemeral:true});
+      const {error:staleError}=await supabase.from('discord_tickets').update({status:'CLOSED',closed_at:new Date().toISOString(),close_reason:'Ticket channel no longer exists'}).eq('guild_id',interaction.guildId).eq('channel_id',existing.data.channel_id).eq('status','OPEN');
+      if(staleError) throw staleError;
+    }
+    channel=await interaction.guild.channels.create({
+      name:`ticket-${interaction.user.username.toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,18)||'member'}`,
+      type:ChannelType.GuildText,parent,
+      permissionOverwrites:[
+        {id:interaction.guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},
+        {id:interaction.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]},
+        ...[...new Set([...Object.values(s.roles||{}).filter(Boolean),'1576974687240585347','1576974689572757654','1576974691841609750','1576974695645847573','1576974699185971231','1576974656840138863','1576974653933752453','1576974650695491716','1576974641329868941','1576974669351755837','1576974673068036126','1576974675400200333','1587524164938629211'])].map(id=>({id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]}))
+      ]
+    });
+    const {error}=await supabase.from('discord_tickets').insert({guild_id:interaction.guildId,channel_id:channel.id,opener_user_id:interaction.user.id,opener_tag:interaction.user.tag,category});
+    if(error) throw error;
+    ticketRecordCreated=true;
+    await syncTicketChannelMeta(channel,{status:'OPEN',priority:'NORMAL',category,claimed_by:null});
+    const ticketPanelEmbed=embed('🎫 Support Ticket',
+      '**Opened by:** '+interaction.user+'\\n**Topic:** '+clean(topic,100)+'\\n**Category:** '+clean(category,80)+'\\n**Status:** 🟢 OPEN\\n**Priority:** 🔵 Normal\\n**Claimed by:** Not claimed\\n\\nPlease describe your issue clearly and include relevant screenshots or error messages. A staff member will respond here. Never share passwords, login codes or payment details.');
+    const ticketControls=new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('solace_ticket_claim').setLabel('Claim').setEmoji('🙋').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId('solace_ticket_details').setLabel('Details').setEmoji('📋').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId('solace_ticket_rename').setLabel('Rename').setEmoji('✏️').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId('solace_ticket_request_staff').setLabel('Request Staff').setEmoji('🔔').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId('solace_ticket_add_member').setLabel('Add Member').setEmoji('➕').setStyle(ButtonStyle.Secondary)
+    );
+    const priorityMenu=new ActionRowBuilder().addComponents(
+      new StringSelectMenuBuilder().setCustomId('solace_ticket_priority').setPlaceholder('Set ticket priority (staff only)').addOptions(
+        {label:'Low',value:'LOW',emoji:'🟢'},
+        {label:'Normal',value:'NORMAL',emoji:'🔵'},
+        {label:'High',value:'HIGH',emoji:'🟠'},
+        {label:'Urgent',value:'URGENT',emoji:'🔴'}
+      )
+    );
+    const closeControls=new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('solace_ticket_close').setLabel('Close Ticket').setEmoji('🔒').setStyle(ButtonStyle.Danger)
+    );
+    await channel.send({
+      content:interaction.user.toString(),
+      embeds:[ticketPanelEmbed],
+      components:[ticketControls,priorityMenu,closeControls],
+      allowedMentions:{users:[interaction.user.id]}
+    });
+    return interaction.editReply({content:`Your private ticket is ready: ${channel}`,ephemeral:true});
+  } catch(error) {
+    if(ticketRecordCreated&&channel) {
+      await supabase.from('discord_tickets').update({status:'CLOSED',closed_at:new Date().toISOString(),close_reason:'Ticket setup failed'}).eq('guild_id',interaction.guildId).eq('channel_id',channel.id).eq('status','OPEN').catch(()=>{});
+    }
+    if(channel) await channel.delete('Ticket setup failed; cleaning up the incomplete ticket').catch(()=>{});
+    throw error;
+  } finally {
+    ticketCreationLocks.delete(lockKey);
   }
-  if(s.ticketCategoryId!==parent) { s.ticketCategoryId=parent; await saveSettings(s,client.user.id,interaction.guildId); }
-  const existing=await supabase.from('discord_tickets').select('channel_id').eq('guild_id',interaction.guildId).eq('opener_user_id',interaction.user.id).eq('status','OPEN').maybeSingle();
-  if(existing.data?.channel_id) return interaction.editReply({content:`You already have an open ticket: <#${existing.data.channel_id}>`,ephemeral:true});
-  const channel=await interaction.guild.channels.create({
-    name:`ticket-${interaction.user.username.toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,18)||'member'}`,
-    type:ChannelType.GuildText,parent,
-    permissionOverwrites:[
-      {id:interaction.guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},
-      {id:interaction.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]},
-      ...[...new Set([...Object.values(s.roles||{}).filter(Boolean),'1576974687240585347','1576974689572757654','1576974691841609750','1576974695645847573','1576974699185971231','1576974656840138863','1576974653933752453','1576974650695491716','1576974641329868941','1576974669351755837','1576974673068036126','1576974675400200333','1587524164938629211'])].map(id=>({id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]}))
-    ]
-  });
-  const {error}=await supabase.from('discord_tickets').insert({guild_id:interaction.guildId,channel_id:channel.id,opener_user_id:interaction.user.id,opener_tag:interaction.user.tag,category});
-  if(error) throw error;
-  await syncTicketChannelMeta(channel,{status:'OPEN',priority:'NORMAL',category,claimed_by:null});
-  const ticketPanelEmbed=embed('🎫 Support Ticket',
-    '**Opened by:** '+interaction.user+'\n**Topic:** '+clean(topic,100)+'\n**Category:** '+clean(category,80)+'\n**Status:** 🟢 OPEN\n**Priority:** 🔵 Normal\n**Claimed by:** Not claimed\n\nPlease describe your issue clearly and include relevant screenshots or error messages. A staff member will respond here. Never share passwords, login codes or payment details.');
-  const ticketControls=new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId('solace_ticket_claim').setLabel('Claim').setEmoji('🙋').setStyle(ButtonStyle.Success),
-    new ButtonBuilder().setCustomId('solace_ticket_details').setLabel('Details').setEmoji('📋').setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('solace_ticket_rename').setLabel('Rename').setEmoji('✏️').setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('solace_ticket_request_staff').setLabel('Request Staff').setEmoji('🔔').setStyle(ButtonStyle.Primary),
-    new ButtonBuilder().setCustomId('solace_ticket_add_member').setLabel('Add Member').setEmoji('➕').setStyle(ButtonStyle.Secondary)
-  );
-  const priorityMenu=new ActionRowBuilder().addComponents(
-    new StringSelectMenuBuilder().setCustomId('solace_ticket_priority').setPlaceholder('Set ticket priority (staff only)').addOptions(
-      {label:'Low',value:'LOW',emoji:'🟢'},
-      {label:'Normal',value:'NORMAL',emoji:'🔵'},
-      {label:'High',value:'HIGH',emoji:'🟠'},
-      {label:'Urgent',value:'URGENT',emoji:'🔴'}
-    )
-  );
-  const closeControls=new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId('solace_ticket_close').setLabel('Close Ticket').setEmoji('🔒').setStyle(ButtonStyle.Danger)
-  );
-  await channel.send({
-    content:interaction.user.toString(),
-    embeds:[ticketPanelEmbed],
-    components:[ticketControls,priorityMenu,closeControls],
-    allowedMentions:{users:[interaction.user.id]}
-  });
-  return interaction.editReply({content:`Your private ticket is ready: ${channel}`,ephemeral:true});
 }
 
 async function eventTeamForGuild(teamId,gid) {
@@ -661,10 +684,6 @@ Your completed application goes to the private staff review channel. Shortlisted
     const parts=i.customId.split('_'),applicationId=parts[3],questionIndex=Number(parts[4]);
     const q=STAFF_APPLICATION_QUESTIONS[questionIndex];
     if(!q||!i.guildId) return i.reply({content:'That application question is no longer available.',ephemeral:true});
-    const {data:app,error}=await supabase.from('discord_staff_applications').select('id,discord_user_id,application_channel_id,current_question,status').eq('id',applicationId).eq('guild_id',i.guildId).maybeSingle();
-    if(error) throw error;
-    if(!app||app.discord_user_id!==i.user.id||app.application_channel_id!==i.channelId) return i.reply({content:'This application ticket does not belong to you.',ephemeral:true});
-    if(app.status!=='DRAFT'||app.current_question!==questionIndex) return i.reply({content:'That question has already been answered or is no longer current. Please use the latest question in your ticket.',ephemeral:true});
     const modal=new ModalBuilder().setCustomId('sc_staff_answer_modal_'+applicationId+'_'+questionIndex).setTitle(('Application '+(questionIndex+1)+'/'+STAFF_APPLICATION_QUESTIONS.length+' • '+q.title).slice(0,45));
     const field=new TextInputBuilder().setCustomId('staff_answer').setLabel(q.label.slice(0,45)).setPlaceholder(q.placeholder.slice(0,100)).setStyle(q.style||TextInputStyle.Paragraph).setMinLength(2).setMaxLength(q.max).setRequired(true);
     modal.addComponents(new ActionRowBuilder().addComponents(field));
@@ -674,13 +693,13 @@ Your completed application goes to the private staff review channel. Shortlisted
     const parts=i.customId.split('_'),applicationId=parts[4],questionIndex=Number(parts[5]);
     const q=STAFF_APPLICATION_QUESTIONS[questionIndex];
     if(!q||!i.guildId) return i.reply({content:'That application question is no longer available.',ephemeral:true});
+    await i.deferReply({ephemeral:true});
     const {data:app,error}=await supabase.from('discord_staff_applications').select('id,discord_user_id,application_channel_id,current_question,status,answers,discord_tag').eq('id',applicationId).eq('guild_id',i.guildId).maybeSingle();
     if(error) throw error;
-    if(!app||app.discord_user_id!==i.user.id||app.application_channel_id!==i.channelId) return i.reply({content:'This application ticket does not belong to you.',ephemeral:true});
-    if(app.status!=='DRAFT'||app.current_question!==questionIndex) return i.reply({content:'This answer was already saved or the application has moved on. Please use the latest question in your ticket.',ephemeral:true});
+    if(!app||app.discord_user_id!==i.user.id||app.application_channel_id!==i.channelId) return i.editReply({content:'This application ticket does not belong to you.'});
+    if(app.status!=='DRAFT'||app.current_question!==questionIndex) return i.editReply({content:'This answer was already saved or the application has moved on. Please use the latest question in your ticket.'});
     const value=clean(i.fields.getTextInputValue('staff_answer'),q.max);
-    if(q.key==='minecraft_username'&&!/^[A-Za-z0-9_]{3,16}$/.test(value)) return i.reply({content:'Enter a valid Minecraft username (3–16 letters, numbers or underscores). Please try again.',ephemeral:true});
-    await i.deferReply({ephemeral:true});
+    if(q.key==='minecraft_username'&&!/^[A-Za-z0-9_]{3,16}$/.test(value)) return i.editReply({content:'Enter a valid Minecraft username (3–16 letters, numbers or underscores). Please try again.'});
     const answers={...(app.answers||{}),[q.key]:value};
     const nextIndex=questionIndex+1;
     if(nextIndex<STAFF_APPLICATION_QUESTIONS.length) {
@@ -718,16 +737,16 @@ Your completed application goes to the private staff review channel. Shortlisted
     const parts=i.customId.split('_'), applicationId=parts[3], nextStatus=parts[4];
     const allowedStatuses=['REVIEWING','INTERVIEW','ON_HOLD','APPROVED','DECLINED'];
     if(!allowedStatuses.includes(nextStatus)) return i.reply({content:'That review action is not valid.',ephemeral:true});
-    const settings=await getSettings(i.guildId);
     const isReviewer=i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)||i.memberPermissions?.has(PermissionFlagsBits.Administrator)||STAFF_APPLICATION_REVIEWER_ROLE_IDS.some(id=>i.member?.roles?.cache?.has(id));
     if(!isReviewer) return i.reply({content:'Only the designated application reviewers can review staff applications.',ephemeral:true});
+    await i.deferUpdate();
     const {data:app,error}=await supabase.from('discord_staff_applications').update({status:nextStatus}).eq('id',applicationId).eq('guild_id',i.guildId).select('id,discord_user_id,position').maybeSingle();
     if(error) throw error;
-    if(!app) return i.reply({content:'Application not found. It may already have been removed.',ephemeral:true});
+    if(!app) return i.followUp({content:'Application not found. It may already have been removed.',ephemeral:true});
     const statusLabel=nextStatus.replace('_',' ');
     const reviewEmbeds=i.message.embeds.map(e=>EmbedBuilder.from(e));
     reviewEmbeds[0]=embed('Staff application • '+statusLabel,'**Applicant:** <@'+app.discord_user_id+'>\\n**Role:** '+clean(app.position,80)+'\\n**Application ID:** '+app.id+'\\n**Review status:** **'+statusLabel+'**',nextStatus==='APPROVED'?0x2ecc71:nextStatus==='DECLINED'?0xe74c3c:0x3498db);
-    await i.update({embeds:reviewEmbeds,components:i.message.components,allowedMentions:{parse:[]}});
+    await i.message.edit({embeds:reviewEmbeds,components:i.message.components,allowedMentions:{parse:[]}});
     const applicant=await client.users.fetch(app.discord_user_id).catch(()=>null);
     if(applicant) await applicant.send('Your SolaceCore staff application status has changed to **'+statusLabel+'**.').catch(()=>{});
     return;
