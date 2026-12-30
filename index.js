@@ -576,7 +576,7 @@ async function canManageTicket(i) {
 const STAFF_APPLICATION_REVIEWER_ROLE_IDS = ['1576974656840138863','1576974669351755837','1576974673068036126','1576974675400200333'];
 
 const STAFF_APPLICATION_QUESTIONS = [
-  {key:'minecraft_username',label:'Minecraft username',title:'Minecraft username',prompt:'What is your Minecraft username? If you do not play Minecraft or this is not relevant to your application, write N/A.',placeholder:'Your in-game username',max:16,style:TextInputStyle.Short},
+  {key:'minecraft_username',label:'Minecraft username',title:'Minecraft username',prompt:'What is your exact Minecraft username? Use the name you currently use on SolaceCore. If you do not play Minecraft, write N/A.',placeholder:'Your in-game username',max:16,style:TextInputStyle.Short},
   {key:'preferred_role',label:'Preferred staff role',title:'Preferred staff role',prompt:'Which staff role or area are you interested in, and why does it suit you?',placeholder:'Helper, Support, Moderator, etc.',max:300},
   {key:'availability',label:'Availability and timezone',title:'Availability and timezone',prompt:'What days and times are you usually available? Include your timezone. Do not share your school or work timetable in detail.',placeholder:'Days, approximate hours and timezone',max:500},
   {key:'community_tenure',label:'Time in the community',title:'Your SolaceCore experience',prompt:'How long have you been part of SolaceCore, and which parts of the community do you know best?',placeholder:'Tell us about your time in SolaceCore',max:700},
