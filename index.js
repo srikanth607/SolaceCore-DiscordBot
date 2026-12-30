@@ -1566,7 +1566,7 @@ async function ensureStaffPanelCategory() {
 async function repairLegacyStaffApplicationQueue() {
   const {data:legacy,error}=await supabase.from('discord_staff_applications')
     .select('id,discord_user_id,discord_tag,minecraft_username,position,answers,created_at,status,application_type')
-    .eq('guild_id',guildId).eq('application_mode','LEGACY').not('status','in','("DRAFT","DECLINED","APPROVED")')
+    .eq('guild_id',guildId).eq('application_mode','LEGACY').neq('status','DRAFT')
     .is('application_channel_id',null).order('created_at',{ascending:true}).limit(25);
   if(error) throw error;
   if(!legacy?.length) return;
@@ -1582,7 +1582,7 @@ async function repairLegacyStaffApplicationQueue() {
     const statusLabel=String(app.status||'SUBMITTED').replace('_',' ');
     const response=clean(app.answers?.response||'No written response was saved.',1200);
     const description='**Applicant:** <@'+app.discord_user_id+'>\\n**Discord:** '+clean(app.discord_tag,80)+'\\n**Category:** '+clean(app.application_type||'Discord Staff',80)+'\\n**Minecraft:** '+clean(app.minecraft_username,16)+'\\n**Requested role:** '+clean(app.position,80)+'\\n**Submitted:** '+new Date(app.created_at).toISOString()+'\\n**Application ID:** '+app.id+'\\n**Review status:** **'+statusLabel+'**\\n\\n**Saved response**\\n'+response+'\\n\\n⚠️ Older application record: the original application did not use the current question flow.';
-    const card=embed('Staff application • '+statusLabel,description,app.status==='INTERVIEW'?0x9b59b6:app.status==='ON_HOLD'?0xe0a13a:0x3498db);
+    const card=embed('Staff application • '+statusLabel,description,app.status==='APPROVED'?0x2ecc71:app.status==='DECLINED'?0xe74c3c:app.status==='INTERVIEW'?0x9b59b6:app.status==='ON_HOLD'?0xe0a13a:0x3498db);
     card.setFooter({text:'SolaceCore • '+marker});
     const controls=new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId('sc_staff_review_'+app.id+'_REVIEWING').setLabel('Start review').setStyle(ButtonStyle.Primary),
