@@ -29,6 +29,7 @@ const logError = (where, error) => console.error('[SolaceCore Discord]', where, 
 const commands = [
   new SlashCommandBuilder().setName('setup').setDescription('Create missing SolaceCore Discord channels and roles').setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
   new SlashCommandBuilder().setName('verify-setup').setDescription('Create or update the member verification panel').addChannelOption(o=>o.setName('channel').setDescription('Channel for the verification panel').addChannelTypes(ChannelType.GuildText).setRequired(true)).addRoleOption(o=>o.setName('verified_role').setDescription('Role granted after verification').setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+  new SlashCommandBuilder().setName('tickets-delete-open').setDescription('Permanently delete all open support ticket channels').setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
   new SlashCommandBuilder().setName('server').setDescription('Show Minecraft server status and online count'),
   new SlashCommandBuilder().setName('rank').setDescription('View your community XP rank').addUserOption(o=>o.setName('member').setDescription('Member to inspect').setRequired(false)),
   new SlashCommandBuilder().setName('links').setDescription('Show official SolaceCore websites and community links'),
@@ -521,6 +522,30 @@ async function handleInteraction(i) {
   if(!i.isChatInputCommand()) return;
   const cmd=i.commandName;
   try {
+    if(cmd==='tickets-delete-open') {
+      if(!i.memberPermissions?.has(PermissionFlagsBits.Administrator))
+        return i.reply({content:'Administrator permission is required for this destructive action.',ephemeral:true});
+      if(!i.guild.members.me?.permissions.has(PermissionFlagsBits.ManageChannels))
+        return i.reply({content:'The bot needs Manage Channels permission before it can delete ticket channels.',ephemeral:true});
+      await i.deferReply({ephemeral:true});
+      const {data:tickets,error:readError}=await supabase.from('discord_tickets').select('id,channel_id').eq('guild_id',i.guildId).eq('status','OPEN');
+      if(readError) throw readError;
+      let deletedChannels=0,removedRecords=0,failed=0;
+      for(const ticket of tickets||[]) {
+        try {
+          const channel=ticket.channel_id?await i.guild.channels.fetch(ticket.channel_id).catch(error=>error?.code===10003?null:Promise.reject(error)):null;
+          if(channel) await channel.delete('Administrator requested permanent deletion of all open SolaceCore tickets');
+          deletedChannels+=channel?1:0;
+          const {error:deleteError}=await supabase.from('discord_tickets').delete().eq('id',ticket.id).eq('guild_id',i.guildId).eq('status','OPEN');
+          if(deleteError) throw deleteError;
+          removedRecords++;
+        } catch(error) {
+          failed++;
+          logError('permanent open ticket deletion',error);
+        }
+      }
+      return i.editReply('🧹 **Open ticket cleanup finished.**\nChannels deleted: **'+deletedChannels+'**\nTicket records removed: **'+removedRecords+'**\nFailed items: **'+failed+'**\nOnly open tickets were targeted; closed tickets were left untouched.');
+    }
     if(cmd==='verify-setup') {
       const channel=i.options.getChannel('channel'),role=i.options.getRole('verified_role');
       if(!channel?.isTextBased()||!role) return i.reply({content:'Choose a text channel and a valid verified-member role.',ephemeral:true});
