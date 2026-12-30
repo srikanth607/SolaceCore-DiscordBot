@@ -47,7 +47,7 @@ app.get('/auth/callback',requireConfig,async(req,res)=>{try{if(!req.query.code||
 app.post('/auth/logout',(req,res)=>req.session.destroy(()=>res.json({ok:true})));
 app.get('/api/me',requireStaff,(req,res)=>res.json({staff:req.session.staff}));
 app.get('/api/overview',requireStaff,async(req,res)=>{try{const [events,applications,tickets,moderation,heartbeat]=await Promise.all([
- supabase.from('server_events').select('id,title,status,starts_at,teams_enabled,registration_enabled').order('starts_at',{ascending:true}).limit(30),
+ supabase.from('server_events').select('id,title,status,starts_at,teams_enabled,registration_required').order('starts_at',{ascending:true}).limit(30),
  supabase.from('discord_staff_applications').select('id,discord_user_id,position,status,created_at').eq('guild_id',guildId).order('created_at',{ascending:false}).limit(20),
  supabase.from('discord_tickets').select('id,opener_user_id,channel_id,status,category,created_at').eq('guild_id',guildId).order('created_at',{ascending:false}).limit(20),
  supabase.from('discord_moderation_logs').select('*').eq('guild_id',guildId).order('created_at',{ascending:false}).limit(20),
