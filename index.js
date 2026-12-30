@@ -1457,7 +1457,7 @@ async function ensureStaffPanelCategory() {
     {id:staffRole.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.EmbedLinks,PermissionFlagsBits.AttachFiles,PermissionFlagsBits.UseApplicationCommands]},
     {id:client.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.ManageChannels,PermissionFlagsBits.ManageMessages,PermissionFlagsBits.EmbedLinks]}
   ];
-  const applicationReviewerRoles=STAFF_APPLICATION_REVIEWER_ROLE_IDS.map(id=>guild.roles.cache.get(id)).filter(Boolean);
+  const applicationReviewerRoles=(await Promise.all(STAFF_APPLICATION_REVIEWER_ROLE_IDS.map(id=>guild.roles.fetch(id).catch(()=>null)))).filter(Boolean);
   if(!applicationReviewerRoles.length) throw new Error('No designated staff application reviewer roles were found. Review channel permissions were not changed.');
   const definitions=[
     {key:'staffControlChannelId',name:'staff-command-centre',topic:'Private SolaceCore staff command centre and bot panel.'},
@@ -1468,7 +1468,8 @@ async function ensureStaffPanelCategory() {
   ];
   const settings=await getSettings(guildId);
   for(const definition of definitions) {
-    const permissions=definition.key==='staffApplicationsChannelId'
+    const isApplicationReviewChannel=definition.key==='staffApplicationsChannelId'||definition.channelId==='1587775023307817011';
+    const permissions=isApplicationReviewChannel
       ? [
           {id:guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},
           ...applicationReviewerRoles.map(role=>({id:role.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.EmbedLinks,PermissionFlagsBits.AttachFiles]})),
@@ -1483,8 +1484,8 @@ async function ensureStaffPanelCategory() {
       permissionOverwrites:permissions,reason:'Create private SolaceCore staff panel channel'
     });
     else {
-      await channel.permissionOverwrites.set(permissions,'Enforce SolaceCore staff-only panel permissions');
       if(channel.parentId!==categoryId) await channel.setParent(categoryId,{lockPermissions:false,reason:'Keep staff panel inside configured category'});
+      await channel.permissionOverwrites.set(permissions,'Enforce SolaceCore staff-only panel permissions');
     }
     settings[definition.key]=channel.id;
   }
