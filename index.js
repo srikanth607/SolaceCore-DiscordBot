@@ -365,7 +365,7 @@ async function createTicket(interaction, topic, category='general') {
     permissionOverwrites:[
       {id:interaction.guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},
       {id:interaction.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]},
-      ...['Solace Staff','Solace Moderator','Solace Admin'].filter(n=>s.roles?.[n]).map(n=>({id:s.roles[n],allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]}))
+      ...[...new Set(Object.values(s.roles||{}).filter(Boolean))].map(id=>({id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]}))
     ]
   });
   const {error}=await supabase.from('discord_tickets').insert({guild_id:interaction.guildId,channel_id:channel.id,opener_user_id:interaction.user.id,opener_tag:interaction.user.tag,category});
@@ -470,7 +470,7 @@ async function handleInteraction(i) {
     if(ticket.claimed_by&&ticket.claimed_by!==i.user.id) return i.reply({content:'This ticket is already claimed by <@'+ticket.claimed_by+'>.',ephemeral:true});
     const {error:updateError}=await supabase.from('discord_tickets').update({claimed_by:i.user.id}).eq('channel_id',i.channelId).eq('status','OPEN');
     if(updateError) throw updateError;
-    return i.reply({embeds:[embed('🙋 Ticket Claimed',i.user+' is now handling this ticket.')]});
+    return i.reply({embeds:[embed('🙋 Ticket Claimed',i.user+' is now handling this ticket. <@'+ticket.opener_user_id+'>, staff have picked up your request.')],allowedMentions:{users:[ticket.opener_user_id]}});
   }
   if(i.isButton()&&i.customId==='solace_ticket_add_member') {
     if(!await canManageTicket(i)) return i.reply({content:'Only support staff can add another member.',ephemeral:true});
@@ -533,7 +533,7 @@ async function handleInteraction(i) {
     }
     await i.channel.permissionOverwrites.edit(ticket.opener_user_id,{SendMessages:false});
     await i.channel.setName(('closed-'+i.channel.name).slice(0,90)).catch(()=>{});
-    return i.reply({embeds:[embed('🔒 Ticket Closed','Closed by '+i.user+'.\n**Reason:** '+reason+'\nA transcript was sent to the configured staff log channel when available.\n\nHow was your support experience?')],components:[new ActionRowBuilder().addComponents(...[1,2,3,4,5].map(rating=>new ButtonBuilder().setCustomId('solace_ticket_rate_'+ticket.id+'_'+rating).setLabel(String(rating)+' ★').setStyle(rating>=4?ButtonStyle.Success:rating>=3?ButtonStyle.Secondary:ButtonStyle.Danger)))]});
+    return i.reply({embeds:[embed('🔒 Ticket Closed','Closed by '+i.user+'. <@'+ticket.opener_user_id+'>, this ticket has been closed.\n**Reason:** '+reason+'\nA transcript was sent to the configured staff log channel when available.\n\nHow was your support experience?')],allowedMentions:{users:[ticket.opener_user_id]},components:[new ActionRowBuilder().addComponents(...[1,2,3,4,5].map(rating=>new ButtonBuilder().setCustomId('solace_ticket_rate_'+ticket.id+'_'+rating).setLabel(String(rating)+' ★').setStyle(rating>=4?ButtonStyle.Success:rating>=3?ButtonStyle.Secondary:ButtonStyle.Danger)))]});
   }
   if(!i.isChatInputCommand()) return;
   const cmd=i.commandName;
