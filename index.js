@@ -30,6 +30,7 @@ const commands = [
   new SlashCommandBuilder().setName('setup').setDescription('Create missing SolaceCore Discord channels and roles').setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
   new SlashCommandBuilder().setName('verify-setup').setDescription('Create or update the member verification panel').addChannelOption(o=>o.setName('channel').setDescription('Channel for the verification panel').addChannelTypes(ChannelType.GuildText).setRequired(true)).addRoleOption(o=>o.setName('verified_role').setDescription('Role granted after verification').setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder().setName('server').setDescription('Show Minecraft server status and online count'),
+  new SlashCommandBuilder().setName('rank').setDescription('View your community XP rank').addUserOption(o=>o.setName('member').setDescription('Member to inspect').setRequired(false)),
   new SlashCommandBuilder().setName('links').setDescription('Show official SolaceCore websites and community links'),
   new SlashCommandBuilder().setName('events').setDescription('Show upcoming SolaceCore events'),
   new SlashCommandBuilder().setName('profile').setDescription('View a linked Minecraft player profile').addStringOption(o=>o.setName('player').setDescription('Minecraft username').setRequired(false)),
@@ -541,6 +542,15 @@ async function handleInteraction(i) {
         '[Member Hub]('+websiteUrl+'/member)'
       ];
       return i.reply({embeds:[embed('SolaceCore • Official Links',links.join('\n')+'\n\nOne Community. One Experience.')],ephemeral:true});
+    }
+    if(cmd==='rank') {
+      const target=i.options.getUser('member')||i.user;
+      const {data,error}=await supabase.from('discord_member_progress').select('xp,level,reputation').eq('guild_id',i.guildId).eq('discord_user_id',target.id).maybeSingle();
+      if(error)throw error;
+      const xp=Number(data?.xp||0),level=Number(data?.level||0),reputation=Number(data?.reputation||0);
+      const floor=level*level*100,next=(level+1)*(level+1)*100,percent=next>floor?Math.max(0,Math.min(100,Math.floor((xp-floor)/(next-floor)*100))):100;
+      const filled=Math.round(percent/10),bar='🟦'.repeat(filled)+'⬛'.repeat(10-filled);
+      return i.reply({embeds:[embed('🏅 '+target.username+' • Community Rank','**Level:** '+level+'\n**XP:** '+xp.toLocaleString()+' / '+next.toLocaleString()+'\n**Reputation:** ⭐ '+reputation+'\n\n'+bar+' **'+percent+'%** to the next level',0x67d5ff)]});
     }
     if(cmd==='leaderboard') {
       const {data,error}=await supabase.from('discord_member_progress').select('discord_user_id,xp,level,reputation').eq('guild_id',i.guildId).order('xp',{ascending:false}).limit(10);
