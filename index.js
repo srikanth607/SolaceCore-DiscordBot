@@ -19,7 +19,7 @@ const supabase = createClient(env.SUPABASE_URL, supabaseSecret, {
 const guildId = env.DISCORD_GUILD_ID;
 const websiteUrl = (env.SOLACE_WEBSITE_URL || 'https://solacecore.onrender.com').replace(/\/$/, '');
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildExpressions, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.MessageContent],
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildExpressions, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.DirectMessages, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.MessageContent],
   partials: [Partials.Channel, Partials.Message, Partials.GuildMember]
 });
 const clean = (v, n=1000) => String(v ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0,n);
