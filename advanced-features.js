@@ -4,7 +4,7 @@ import {
 } from 'discord.js';
 
 const safe=(v,n=1000)=>String(v??'').replace(/[\u0000-\u001f]/g,' ').trim().slice(0,n);
-const card=(title,description,color=0x67d5ff)=>new EmbedBuilder().setColor(color).setTitle(title).setDescription(description).setFooter({text:'SolaceCore • One Community. One Experience.'}).setTimestamp();
+const card=(title,description,color=0x67d5ff)=>{const guild=client.guilds.cache.get(guildId);const emojis=guild?[...guild.emojis.cache.values()]:[];const words=String(title||'').toLowerCase().replace(/[^a-z0-9 ]/g,' ').split(/\\s+/).filter(Boolean);const match=emojis.find(e=>words.some(w=>w.length>2&&e.name.toLowerCase().includes(w)));const chosen=match||(emojis.length?emojis[words.join('').length%emojis.length]:null);const mark=chosen?(chosen.animated?'<a:'+chosen.name+':'+chosen.id+'>':'<:'+chosen.name+':'+chosen.id+'>'):'✨';const brand=emojis[emojis.length-1];const foot=brand?(brand.animated?'<a:'+brand.name+':'+brand.id+'>':'<:'+brand.name+':'+brand.id+'>'):'❄️';return new EmbedBuilder().setColor(color).setTitle(mark+' '+title).setDescription(description).setFooter({text:foot+' SolaceCore • One Community. One Experience.'}).setTimestamp();};
 async function staff(i,supabase,guildId){
   if(i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)||i.memberPermissions?.has(PermissionFlagsBits.ModerateMembers)||i.memberPermissions?.has(PermissionFlagsBits.Administrator))return true;
   const {data,error}=await supabase.from('discord_guild_settings').select('settings').eq('guild_id',guildId).maybeSingle();
