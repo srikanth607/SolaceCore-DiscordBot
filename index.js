@@ -129,6 +129,37 @@ async function postEventMirror() {
     if(msg) { const {error}=await supabase.from('discord_event_messages').upsert({event_id:e.id,discord_channel_id:channelId,discord_message_id:msg.id,content_hash:hash,last_status:status,updated_at:new Date().toISOString()},{onConflict:'event_id'}); if(error) throw error; }
   }
 }
+
+async function processEventDeletionQueue() {
+  const {data:jobs,error}=await supabase.from('event_deletion_queue')
+    .select('id,discord_channel_ids,discord_message_refs')
+    .is('processed_at',null).order('created_at',{ascending:true}).limit(10);
+  if(error) throw error;
+  for(const job of jobs||[]) {
+    let complete=true;
+    for(const ref of Array.isArray(job.discord_message_refs)?job.discord_message_refs:[]) {
+      try {
+        const channel=await client.channels.fetch(String(ref.channel_id)).catch(()=>null);
+        if(channel?.isTextBased()) {
+          const message=await channel.messages.fetch(String(ref.message_id)).catch(()=>null);
+          if(message) await message.delete().catch(error=>{ if(error?.code!==10008) throw error; });
+        }
+      } catch(error) { complete=false; logError('delete cancelled event message',error); }
+    }
+    for(const channelId of Array.isArray(job.discord_channel_ids)?job.discord_channel_ids:[]) {
+      try {
+        const channel=await client.channels.fetch(String(channelId)).catch(()=>null);
+        if(channel) await channel.delete('SolaceCore event permanently deleted');
+      } catch(error) { if(error?.code!==10003) { complete=false; logError('delete cancelled event channel',error); } }
+    }
+    if(complete) {
+      const {error:doneError}=await supabase.from('event_deletion_queue')
+        .update({processed_at:new Date().toISOString()}).eq('id',job.id);
+      if(doneError) throw doneError;
+    }
+  }
+}
+
 async function setupGuild(interaction) {
   const guild=interaction.guild; await guild.channels.fetch(); await guild.roles.fetch();
   const ensureRole=async(name,color,hoist=false)=>{
@@ -711,6 +742,8 @@ client.once('ready',async()=>{
   try { const rest=new REST({version:'10'}).setToken(env.DISCORD_BOT_TOKEN); await rest.put(Routes.applicationGuildCommands(client.user.id,guildId),{body:commands}); console.log('[SolaceCore Discord] Guild slash commands registered.'); }
   catch(e){logError('register commands',e);}
   await postEventMirror().catch(e=>logError('event sync',e));
+  await processEventDeletionQueue().catch(e=>logError('event deletion queue',e));
+  setInterval(()=>processEventDeletionQueue().catch(e=>logError('event deletion queue',e)),15000);
   setInterval(()=>postEventMirror().catch(e=>logError('event sync',e)),Math.max(15000,Number(env.EVENT_POLL_MS||15000)));
   setInterval(()=>syncMinecraftRelay().catch(e=>logError('Minecraft chat relay',e)),5000);
   await syncEventWaitlistNotifications().catch(e=>logError('waitlist notifications',e));
