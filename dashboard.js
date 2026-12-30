@@ -16,10 +16,25 @@ const supabaseUrl=env.SUPABASE_URL||'';
 const supabaseKey=env.SUPABASE_SECRET_KEY||env.SUPABASE_SERVICE_ROLE_KEY||'';
 const supabase=supabaseUrl&&supabaseKey?createClient(supabaseUrl,supabaseKey,{auth:{autoRefreshToken:false,persistSession:false}}):null;
 const configured=()=>Boolean(guildId&&botToken&&clientSecret&&env.DASHBOARD_SESSION_SECRET&&supabase);
+class EphemeralSessionStore extends session.Store {
+ constructor(){super();this.rows=new Map();}
+ get(id,cb){const row=this.rows.get(id);if(row&&row.expires>Date.now())return cb(null,row.data);if(row)this.rows.delete(id);cb(null,null);}
+ set(id,data,cb){const expires=data.cookie?.expires?new Date(data.cookie.expires).getTime():Date.now()+28800000;this.rows.set(id,{data,expires});cb?.(null);}
+ destroy(id,cb){this.rows.delete(id);cb?.(null);}
+ touch(id,data,cb){const expires=data.cookie?.expires?new Date(data.cookie.expires).getTime():Date.now()+28800000;const row=this.rows.get(id);if(row)this.rows.set(id,{data,expires});cb?.(null);}
+}
+class SupabaseSessionStore extends session.Store {
+ constructor(db){super();this.db=db;}
+ get(id,cb){this.db.from('discord_dashboard_sessions').select('data,expires_at').eq('session_id',id).maybeSingle().then(async({data,error})=>{if(error)return cb(error);if(!data)return cb(null,null);if(new Date(data.expires_at).getTime()<=Date.now()){await this.destroy(id,()=>{});return cb(null,null);}cb(null,data.data);}).catch(cb);}
+ set(id,value,cb){const expires=value.cookie?.expires?new Date(value.cookie.expires).toISOString():new Date(Date.now()+28800000).toISOString();this.db.from('discord_dashboard_sessions').upsert({session_id:id,data:JSON.parse(JSON.stringify(value)),expires_at:expires},{onConflict:'session_id'}).then(({error})=>cb?.(error||null)).catch(cb);}
+ destroy(id,cb){this.db.from('discord_dashboard_sessions').delete().eq('session_id',id).then(({error})=>cb?.(error||null)).catch(cb);}
+ touch(id,value,cb){const expires=value.cookie?.expires?new Date(value.cookie.expires).toISOString():new Date(Date.now()+28800000).toISOString();this.db.from('discord_dashboard_sessions').update({expires_at:expires}).eq('session_id',id).then(({error})=>cb?.(error||null)).catch(cb);}
+}
+const dashboardSessionStore=supabase?new SupabaseSessionStore(supabase):new EphemeralSessionStore();
 app.set('trust proxy',1);
 app.use(helmet({contentSecurityPolicy:{directives:{defaultSrc:["'self'"],scriptSrc:["'self'"],styleSrc:["'self'"],imgSrc:["'self'","https://cdn.discordapp.com"],connectSrc:["'self'"],objectSrc:["'none'"],baseUri:["'self'"],frameAncestors:["'none'"]}}}));
 app.use(express.json({limit:'32kb'}));
-app.use(session({name:'solace_dc_sid',secret:env.DASHBOARD_SESSION_SECRET||randomBytes(48).toString('hex'),resave:false,saveUninitialized:false,cookie:{httpOnly:true,secure:true,sameSite:'lax',maxAge:1000*60*60*8}}));
+app.use(session({name:'solace_dc_sid',secret:env.DASHBOARD_SESSION_SECRET||randomBytes(48).toString('hex'),store:dashboardSessionStore,resave:false,saveUninitialized:false,cookie:{httpOnly:true,secure:true,sameSite:'lax',maxAge:1000*60*60*8}}));
 app.use('/auth',rateLimit({windowMs:60000,limit:20,standardHeaders:true,legacyHeaders:false}));
 app.use('/api',rateLimit({windowMs:60000,limit:90,standardHeaders:true,legacyHeaders:false}));
 app.use(express.static('public',{index:false,fallthrough:true}));
