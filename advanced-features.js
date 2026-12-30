@@ -16,6 +16,7 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
     new SlashCommandBuilder().setName('ticket-handover').setDescription('Hand an open ticket to another staff member').addUserOption(o=>o.setName('member').setDescription('New assigned staff member').setRequired(true)),
     new SlashCommandBuilder().setName('ticket-reopen').setDescription('Reopen a previously closed support ticket').addChannelOption(o=>o.setName('channel').setDescription('Closed ticket channel').addChannelTypes(ChannelType.GuildText).setRequired(true)),
     new SlashCommandBuilder().setName('case-history').setDescription('View private staff notes for a member').addUserOption(o=>o.setName('member').setDescription('Member').setRequired(true)),
+    new SlashCommandBuilder().setName('staff-performance').setDescription('View recent ticket workload by assigned staff member'),
     new SlashCommandBuilder().setName('ticket-report').setDescription('View support ticket workload and response overview')
   ].map(x=>x.toJSON());
 
@@ -52,7 +53,25 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
       }
     }
   }
+  async function remindInactiveTickets(){
+    const {data:tickets,error}=await supabase.from('discord_tickets').select('id,channel_id,opener_user_id,created_at,last_reminded_at').eq('guild_id',guildId).eq('status','OPEN').limit(100);
+    if(error)throw error;
+    for(const ticket of tickets||[]){
+      const channel=await client.channels.fetch(ticket.channel_id).catch(()=>null);
+      if(!channel?.isTextBased()||!channel.messages)continue;
+      const recent=await channel.messages.fetch({limit:1}).catch(()=>null);
+      const last=recent?.first();
+      const lastActivity=last?.createdTimestamp||new Date(ticket.created_at).getTime();
+      const now=Date.now();
+      if(now-lastActivity<24*60*60*1000)continue;
+      if(ticket.last_reminded_at&&now-new Date(ticket.last_reminded_at).getTime()<24*60*60*1000)continue;
+      await channel.send({content:'<@'+ticket.opener_user_id+'> just checking in — do you still need help? Reply here when you can. Staff will keep this ticket open until you confirm it is resolved.',allowedMentions:{users:[ticket.opener_user_id]}});
+      const {error:updateError}=await supabase.from('discord_tickets').update({last_reminded_at:new Date().toISOString()}).eq('id',ticket.id).eq('status','OPEN');
+      if(updateError)throw updateError;
+    }
+  }
   const pollTimer=setInterval(()=>finishPolls().catch(e=>logError('poll scheduler',e)),30000);pollTimer.unref?.();
+  const ticketReminderTimer=setInterval(()=>remindInactiveTickets().catch(e=>logError('ticket inactivity reminders',e)),15*60*1000);ticketReminderTimer.unref?.();
 
   async function handle(i){
     if(!i.inGuild()||i.guildId!==guildId)return false;
@@ -132,6 +151,19 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
         if(error)throw error;
         const body=(notes||[]).map((n,k)=>'**'+(k+1)+'.** '+safe(n.note,500)+'\\n<@'+n.author_user_id+'> · <t:'+Math.floor(new Date(n.created_at).getTime()/1000)+':R>').join('\\n\\n')||'No private staff notes recorded.';
         return i.reply({content:body.slice(0,1900),ephemeral:true});
+      }
+      if(i.commandName==='staff-performance'){
+        if(!staff(i))return i.reply({content:'Staff permission is required.',ephemeral:true});
+        const since=new Date(Date.now()-30*24*60*60*1000).toISOString();
+        const {data:rows,error}=await supabase.from('discord_tickets').select('claimed_by,status,created_at,closed_at').eq('guild_id',guildId).not('claimed_by','is',null).gte('created_at',since).limit(1000);
+        if(error)throw error;
+        const stats=new Map();
+        for(const row of rows||[]){
+          const current=stats.get(row.claimed_by)||{opened:0,closed:0};
+          current.opened++;if(row.status==='CLOSED')current.closed++;stats.set(row.claimed_by,current);
+        }
+        const body=[...stats.entries()].sort((a,b)=>b[1].closed-a[1].closed).slice(0,10).map(([id,s],n)=>'**'+(n+1)+'.** <@'+id+'> — '+s.closed+' closed / '+s.opened+' claimed').join('\\n')||'No assigned tickets in the last 30 days.';
+        return i.reply({ephemeral:true,embeds:[card('👥 Staff ticket workload • 30 days',body)]});
       }
       if(i.commandName==='ticket-report'){
         if(!staff(i))return i.reply({content:'Staff permission is required.',ephemeral:true});
