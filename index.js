@@ -323,8 +323,13 @@ async function ensureTicketPanel() {
     message.embeds.some(item=>item.footer?.text==='SolaceCore • ticket-panel-v2')||
     message.components.some(row=>row.components.some(component=>component.customId==='solace_ticket_open'))
   ));
-  const panel=embed('🎫 SolaceCore Support Centre','Choose a category from the **Minecraft** or **Discord** dropdown. Each dropdown has 30 support options across two pages. A private ticket is created for you and the support team.\n\nNever share passwords, login codes, or private credentials.')
-    .setFooter({text:'SolaceCore • ticket-panel-v2'});
+  const panel=embed('🎫 SolaceCore Support Centre','**One Community. One Experience.**\nChoose a Minecraft or Discord category below to open a private support room. Our team can claim tickets and help you directly.')
+    .addFields(
+      {name:'⛏️ Minecraft Support',value:'Server access • ranks • purchases • gameplay • reports • bugs',inline:true},
+      {name:'💬 Discord Support',value:'Roles • bot • events • moderation • account linking • community',inline:true},
+      {name:'⚡ What happens next?',value:'Choose a category, explain the issue in your private ticket, and wait for a staff member.',inline:false},
+      {name:'🔒 Privacy reminder',value:'Never share passwords, one-time codes, recovery keys, or payment details.'}
+    ).setFooter({text:'SolaceCore • Support Centre • 60 categories'});
   const payload={embeds:[panel],components:ticketPanelComponents(),allowedMentions:{parse:[]}};
   if(existing) await existing.edit(payload);
   else await channel.send(payload);
