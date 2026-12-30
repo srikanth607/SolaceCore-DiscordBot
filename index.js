@@ -367,6 +367,13 @@ async function syncTeamChannelAccess(guild,team,userId,allow) {
   }
 }
 
+async function canManageTicket(i) {
+  if(i.memberPermissions?.has(PermissionFlagsBits.ManageChannels)||i.memberPermissions?.has(PermissionFlagsBits.Administrator)) return true;
+  const settings=await getSettings(i.guildId);
+  const staffRoleIds=Object.values(settings.roles||{}).filter(Boolean);
+  return Boolean(i.member?.roles?.cache?.some(role=>staffRoleIds.includes(role.id)));
+}
+
 async function handleInteraction(i) {
   if(i.isButton()&&i.customId.startsWith('solace_ticket_page_')) {
     const parts=i.customId.split('_');
@@ -396,7 +403,7 @@ async function handleInteraction(i) {
     const {data:ticket,error}=await supabase.from('discord_tickets').select('*').eq('channel_id',i.channelId).eq('status','OPEN').maybeSingle();
     if(error) throw error;
     if(!ticket) return i.reply({content:'This ticket is not open.',ephemeral:true});
-    if(!i.memberPermissions?.has(PermissionFlagsBits.ManageChannels)) return i.reply({content:'Only support staff can claim tickets.',ephemeral:true});
+    if(!await canManageTicket(i)) return i.reply({content:'Only support staff can claim tickets.',ephemeral:true});
     if(ticket.claimed_by&&ticket.claimed_by!==i.user.id) return i.reply({content:'This ticket is already claimed by <@'+ticket.claimed_by+'>.',ephemeral:true});
     const {error:updateError}=await supabase.from('discord_tickets').update({claimed_by:i.user.id}).eq('channel_id',i.channelId).eq('status','OPEN');
     if(updateError) throw updateError;
