@@ -3,7 +3,20 @@
   "version": "2.0.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=20" },
-  "scripts": { "start": "node index.js", "check": "node --check index.js" },
-  "dependencies": { "@supabase/supabase-js": "^2.89.0", "discord.js": "^14.25.1" }
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node index.js",
+    "check": "node --check index.js",
+    "dashboard": "node dashboard.js"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.89.0",
+    "discord.js": "^14.25.1",
+    "express": "^4.21.2",
+    "express-session": "^1.18.1",
+    "helmet": "^8.0.0",
+    "express-rate-limit": "^7.5.0"
+  }
 }
