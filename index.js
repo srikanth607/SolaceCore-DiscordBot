@@ -1384,6 +1384,34 @@ async function ensurePartnerApplicationPanel() {
   console.log('[SolaceCore Discord] Partner application panel auto-posted/updated in #'+channel.name+' ('+channelId+'); one persistent panel is active.');
 }
 
+
+async function ensureStaffApplicationPanel() {
+  const channelId='1587777697864491008';
+  const marker='solacecore-staff-application-panel-v2';
+  const channel=await client.channels.fetch(channelId).catch(()=>null);
+  if(!channel||!channel.isTextBased()||!channel.guild||channel.guild.id!==guildId) {
+    throw new Error('Staff application panel destination '+channelId+' is missing, not a text channel, or belongs to another server.');
+  }
+  const permissions=channel.permissionsFor(client.user);
+  if(!permissions?.has(PermissionFlagsBits.ViewChannel)||!permissions?.has(PermissionFlagsBits.SendMessages)||!permissions?.has(PermissionFlagsBits.EmbedLinks)) {
+    throw new Error('Bot needs View Channel, Send Messages, and Embed Links in staff application panel channel '+channelId+'.');
+  }
+  const panel=embed('SolaceCore • Staff Applications',
+    '**Make a difference in the SolaceCore community.**\n\nWe are looking for helpful, fair and dependable people who want to make the community welcoming and well-managed.\n\n**Who can apply?**\n• Friendly, respectful community members\n• People who communicate calmly and follow server rules\n• Applicants willing to learn, accept feedback and work as a team\n• Previous staff experience is welcome, but not required\n\n**What the application asks**\n1. Minecraft username and preferred staff role\n2. Availability and timezone\n3. Why you want to join, your strengths and relevant experience\n4. How you would handle a difficult moderation situation fairly\n\n**How selection works**\n**Submit → Staff review → Possible interview → Final decision**\n\nApplications are private. Please answer honestly and in detail. Never include passwords or private contact details. Applying does not guarantee a position.',0x263b57
+  ).setFooter({text:'SolaceCore • Staff Applications • '+marker});
+  const rows=[new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('sc_staff_apply_open').setLabel('Start Application').setStyle(ButtonStyle.Primary).setEmoji('🛡️'),
+    new ButtonBuilder().setCustomId('sc_staff_apply_guidelines').setLabel('Guidelines & Process').setStyle(ButtonStyle.Secondary).setEmoji('📋')
+  )];
+  const recent=await channel.messages.fetch({limit:100});
+  const matches=[...recent.values()].filter(m=>m.author.id===client.user.id&&m.embeds.some(e=>e.footer?.text?.includes(marker)));
+  const existing=matches.shift();
+  if(existing) await existing.edit({embeds:[panel],components:rows,allowedMentions:{parse:[]}});
+  else await channel.send({embeds:[panel],components:rows,allowedMentions:{parse:[]}});
+  for(const duplicate of matches) await duplicate.delete().catch(()=>{});
+  console.log('[SolaceCore Discord] Staff application panel auto-posted/updated in #'+channel.name+' ('+channelId+'); one persistent panel is active.');
+}
+
 async function syncBotHeartbeat() {
   const {error}=await supabase.from('discord_bot_heartbeat').upsert({
     guild_id:guildId,bot_user:client.user?.tag||'',bot_version:'2.0.0',
@@ -1417,6 +1445,7 @@ client.once('clientReady',async()=>{
   await ensureTicketPanel().catch(e=>logError('ticket panel setup',e));
   await ensureStaffPanelCategory().catch(e=>logError('staff panel category setup',e));
   await ensurePartnerApplicationPanel().catch(e=>logError('partner application panel auto-sync',e));
+  await ensureStaffApplicationPanel().catch(e=>logError('staff application panel auto-sync',e));
   await syncLeaderboardPost().catch(e=>logError('leaderboard sync',e));
   await syncMinecraftRanksPost().catch(e=>logError('Minecraft ranks post',e));
   setInterval(()=>syncLeaderboardPost().catch(e=>logError('leaderboard sync',e)),300000);
