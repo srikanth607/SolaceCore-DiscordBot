@@ -215,7 +215,7 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
         const {error:updateError}=await supabase.from('discord_tickets').update({claimed_by:target.id}).eq('id',t.id);
         if(updateError)throw updateError;
         await i.channel.permissionOverwrites.edit(target.id,{ViewChannel:true,SendMessages:true,ReadMessageHistory:true});
-        await i.channel.send({embeds:[card('↪️ Ticket handed over', 'This ticket is now assigned to '+target+'.')]});
+        await i.channel.send({content:'<@'+target.id+'>',embeds:[card('↪️ Ticket handed over', 'This ticket is now assigned to '+target+'.')],allowedMentions:{users:[target.id]}});
         return i.reply({content:'Ticket handed over to '+target.tag+'.',ephemeral:true});
       }
       if(i.commandName==='ticket-reopen'){
@@ -227,7 +227,7 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
         if(updateError)throw updateError;
         await channel.permissionOverwrites.edit(t.opener_user_id,{ViewChannel:true,SendMessages:true,ReadMessageHistory:true});
         if(channel.name.startsWith('closed-'))await channel.setName(channel.name.slice(7)).catch(()=>{});
-        await channel.send({embeds:[card('🔓 Ticket reopened','This support ticket has been reopened by '+i.user+'.')]});
+        await channel.send({content:'<@'+t.opener_user_id+'>',embeds:[card('🔓 Ticket reopened','This support ticket has been reopened by '+i.user+'.')],allowedMentions:{users:[t.opener_user_id]}});
         return i.reply({content:'Ticket reopened: '+channel,ephemeral:true});
       }
       if(i.commandName==='case-history'){
