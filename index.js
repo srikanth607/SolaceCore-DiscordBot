@@ -459,19 +459,19 @@ async function handleInteraction(i) {
       if(log?.isTextBased()&&log.send) {
         const msgs=await i.channel.messages.fetch({limit:100});
         const ordered=[...msgs.values()].sort((a,b)=>a.createdTimestamp-b.createdTimestamp);
-        await log.send({embeds:[embed('📄 Ticket Transcript','**Ticket:** #'+i.channel.name+'\\n**Opened by:** <@'+ticket.opener_user_id+'>\\n**Closed by:** '+i.user+'\\n**Category:** '+clean(ticket.category,100)+'\\n**Priority:** '+clean(ticket.priority||'NORMAL',20)+'\\n**Reason:** '+reason+'\\n**Messages:** '+ordered.length)]});
+        await log.send({embeds:[embed('📄 Ticket Transcript','**Ticket:** #'+i.channel.name+'\n**Opened by:** <@'+ticket.opener_user_id+'>\n**Closed by:** '+i.user+'\n**Category:** '+clean(ticket.category,100)+'\n**Priority:** '+clean(ticket.priority||'NORMAL',20)+'\n**Reason:** '+reason+'\n**Messages:** '+ordered.length)]});
         let chunk='';
         for(const m of ordered) {
           const attachmentLinks=m.attachments?.size?' [Attachments: '+[...m.attachments.values()].map(a=>a.url).join(', ')+']':'';
           const line='['+new Date(m.createdTimestamp).toISOString()+'] '+(m.author?.tag||'Unknown')+': '+clean(m.content,500)+attachmentLinks;
-          if((chunk+'\\n'+line).length>1800) { await log.send({content:chunk}); chunk=line; } else chunk+=(chunk?'\\n':'')+line;
+          if((chunk+'\n'+line).length>1800) { await log.send({content:chunk}); chunk=line; } else chunk+=(chunk?'\n':'')+line;
         }
         if(chunk) await log.send({content:chunk});
       }
     }
     await i.channel.permissionOverwrites.edit(ticket.opener_user_id,{SendMessages:false});
     await i.channel.setName(('closed-'+i.channel.name).slice(0,90)).catch(()=>{});
-    return i.reply({embeds:[embed('🔒 Ticket Closed','Closed by '+i.user+'.\\n**Reason:** '+reason+'\\nA transcript was sent to the configured staff log channel when available.\\n\\nHow was your support experience?')],components:[new ActionRowBuilder().addComponents(...[1,2,3,4,5].map(rating=>new ButtonBuilder().setCustomId('solace_ticket_rate_'+ticket.id+'_'+rating).setLabel(String(rating)+' ★').setStyle(rating>=4?ButtonStyle.Success:rating>=3?ButtonStyle.Secondary:ButtonStyle.Danger)))]});
+    return i.reply({embeds:[embed('🔒 Ticket Closed','Closed by '+i.user+'.\n**Reason:** '+reason+'\nA transcript was sent to the configured staff log channel when available.\n\nHow was your support experience?')],components:[new ActionRowBuilder().addComponents(...[1,2,3,4,5].map(rating=>new ButtonBuilder().setCustomId('solace_ticket_rate_'+ticket.id+'_'+rating).setLabel(String(rating)+' ★').setStyle(rating>=4?ButtonStyle.Success:rating>=3?ButtonStyle.Secondary:ButtonStyle.Danger)))]});
   }
   if(!i.isChatInputCommand()) return;
   const cmd=i.commandName;
@@ -484,12 +484,12 @@ async function handleInteraction(i) {
         '[Minecraft Server Portal]('+websiteUrl+'/portal)',
         '[Member Hub]('+websiteUrl+'/member)'
       ];
-      return i.reply({embeds:[embed('SolaceCore • Official Links',links.join('\\n')+'\\n\\nOne Community. One Experience.')],ephemeral:true});
+      return i.reply({embeds:[embed('SolaceCore • Official Links',links.join('\n')+'\n\nOne Community. One Experience.')],ephemeral:true});
     }
     if(cmd==='leaderboard') {
       const {data,error}=await supabase.from('discord_member_progress').select('discord_user_id,xp,level,reputation').eq('guild_id',i.guildId).order('xp',{ascending:false}).limit(10);
       if(error) throw error;
-      const body=(data||[]).map((x,n)=>`**${n+1}.** <@${x.discord_user_id}> — Level **${x.level}**, **${x.xp} XP**, ⭐ ${x.reputation}`).join('\\n')||'No XP records yet. Chat participation earns XP over time.';
+      const body=(data||[]).map((x,n)=>`**${n+1}.** <@${x.discord_user_id}> — Level **${x.level}**, **${x.xp} XP**, ⭐ ${x.reputation}`).join('\n')||'No XP records yet. Chat participation earns XP over time.';
       return i.reply({embeds:[embed('🏆 Solace Community Leaderboard',body)]});
     }
     if(cmd==='apply') {
