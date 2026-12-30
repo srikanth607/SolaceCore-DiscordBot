@@ -25,7 +25,7 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
     new SlashCommandBuilder().setName('staff-performance').setDescription('View recent ticket workload by assigned staff member'),
     new SlashCommandBuilder().setName('ticket-report').setDescription('View support ticket workload and response overview'),
     new SlashCommandBuilder().setName('giveaway-create').setDescription('Create a community giveaway').addStringOption(o=>o.setName('prize').setDescription('What members can win').setMaxLength(180).setRequired(true)).addIntegerOption(o=>o.setName('hours').setDescription('Duration in hours (1–168)').setMinValue(1).setMaxValue(168).setRequired(true)).addIntegerOption(o=>o.setName('winners').setDescription('Number of winners (1–10)').setMinValue(1).setMaxValue(10).setRequired(false)),
-    new SlashCommandBuilder().setName('giveaway-end').setDescription('End a giveaway early').addStringOption(o=>o.setName('giveaway_id').setDescription('Giveaway ID shown in the giveaway post').setRequired(true)),
+    new SlashCommandBuilder().setName('giveaway-end').setDescription('End a giveaway early').addStringOption(o=>o.setName('giveaway_id').setDescription('Giveaway ID shown in the giveaway post').setRequired(true)),\n    new SlashCommandBuilder().setName('giveaway-winner').setDescription('Select a challenge winner from valid entries').addStringOption(o=>o.setName('giveaway_id').setDescription('Giveaway ID').setRequired(true)).addUserOption(o=>o.setName('member').setDescription('Winner (must have entered)').setRequired(true)),
     new SlashCommandBuilder().setName('community-welcome').setDescription('Configure welcome and farewell messages').addChannelOption(o=>o.setName('channel').setDescription('Welcome/farewell channel').addChannelTypes(ChannelType.GuildText).setRequired(true)).addStringOption(o=>o.setName('welcome').setDescription('Welcome message; use {user}, {server}, {count}').setMaxLength(800).setRequired(true)).addStringOption(o=>o.setName('farewell').setDescription('Farewell message; use {user}, {server}, {count}').setMaxLength(800).setRequired(true))
   ].map(x=>x.toJSON());
 
@@ -50,20 +50,13 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
     for(const g of due||[]){
       const {data:entries,error:entryError}=await supabase.from('discord_giveaway_entries').select('discord_user_id').eq('giveaway_id',g.id);
       if(entryError)throw entryError;
-      const pool=[...new Set((entries||[]).map(x=>x.discord_user_id))];
-      const winners=[];
-      while(pool.length&&winners.length<Math.min(g.winner_count||1,pool.length)){
-        const index=Math.floor(Math.random()*pool.length);
-        winners.push(pool.splice(index,1)[0]);
-      }
-      const {error:updateError}=await supabase.from('discord_giveaways').update({status:'ENDED',winners,ended_at:new Date().toISOString()}).eq('id',g.id).eq('status','OPEN');
+      const {error:updateError}=await supabase.from('discord_giveaways').update({status:'ENDED',ended_at:new Date().toISOString()}).eq('id',g.id).eq('status','OPEN');
       if(updateError)throw updateError;
       const channel=await client.channels.fetch(g.channel_id).catch(()=>null);
       if(channel?.isTextBased()&&g.message_id){
         const msg=await channel.messages.fetch(g.message_id).catch(()=>null);
-        if(msg)await msg.edit({embeds:[card('🎉 Giveaway ended: '+safe(g.prize,180),winners.length?'**Winner(s):** '+winners.map(id=>'<@'+id+'>').join(', ')+'\\n\n**Entries:** '+(entries||[]).length:'No valid entries were received.\\n\n**Entries:** 0')],components:[]});
+        if(msg)await msg.edit({embeds:[card('🎉 Entries closed: '+safe(g.prize,180),'**Entries:** '+(entries||[]).length+'\\n**Winners to be selected by staff:** '+(g.winner_count||1)+'\\n\\nThis is a community challenge; winners are selected by staff review, not a random draw.')],components:[]});
       }
-      if(channel?.isTextBased()&&winners.length)await channel.send({content:'🎉 Congratulations '+winners.map(id=>'<@'+id+'>').join(', ')+'! You won **'+safe(g.prize,180)+'**.',allowedMentions:{users:winners}});
     }
   }
   async function renderCommunityMessage(template,member){
@@ -136,6 +129,25 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
         if(error)throw error;if(!g)return i.reply({content:'No open giveaway found with that ID.',ephemeral:true});
         await finishGiveaways();
         return i.reply({content:'Giveaway ended and winners selected.',ephemeral:true});
+      }
+      if(i.commandName==='giveaway-winner'){
+        if(!await staff(i,supabase,guildId))return i.reply({content:'Staff permission is required.',ephemeral:true});
+        const id=safe(i.options.getString('giveaway_id'),40),member=i.options.getUser('member');
+        const {data:g,error}=await supabase.from('discord_giveaways').select('id,channel_id,message_id,prize,winner_count,winners,status').eq('id',id).eq('guild_id',guildId).maybeSingle();
+        if(error)throw error;if(!g||g.status!=='ENDED')return i.reply({content:'End the giveaway entries before selecting winners.',ephemeral:true});
+        const {data:entry,error:entryError}=await supabase.from('discord_giveaway_entries').select('discord_user_id').eq('giveaway_id',id).eq('discord_user_id',member.id).maybeSingle();
+        if(entryError)throw entryError;if(!entry)return i.reply({content:'That member did not enter this challenge.',ephemeral:true});
+        const winners=[...new Set([...(g.winners||[]),member.id])];
+        if(winners.length>(g.winner_count||1))return i.reply({content:'The winner limit has already been reached.',ephemeral:true});
+        const {error:updateError}=await supabase.from('discord_giveaways').update({winners}).eq('id',id);
+        if(updateError)throw updateError;
+        const channel=await client.channels.fetch(g.channel_id).catch(()=>null);
+        if(channel?.isTextBased()&&g.message_id){
+          const msg=await channel.messages.fetch(g.message_id).catch(()=>null);
+          if(msg)await msg.edit({embeds:[card('🏆 Challenge results: '+safe(g.prize,180),'**Selected winner(s):** '+winners.map(x=>'<@'+x+'>').join(', ')+'\\n**Winner slots:** '+winners.length+'/'+(g.winner_count||1))],components:[]});
+        }
+        await channel?.send?.({content:'🏆 Congratulations '+member+'! You have been selected for **'+safe(g.prize,180)+'**.',allowedMentions:{users:[member.id]}}).catch(()=>{});
+        return i.reply({content:'Winner selected and announced.',ephemeral:true});
       }
       if(i.commandName==='community-welcome'){
         if(!await staff(i,supabase,guildId))return i.reply({content:'Staff permission is required.',ephemeral:true});
