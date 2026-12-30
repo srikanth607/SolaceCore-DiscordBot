@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import express from 'express';
 import session from 'express-session';
 import helmet from 'helmet';
@@ -56,5 +57,5 @@ app.patch('/api/events/:id/teams',requireStaff,async(req,res)=>{try{const enable
 app.post('/api/announce',requireStaff,async(req,res)=>{try{const channel=safe(req.body.channel_id,24),message=safe(req.body.message,1800);if(!/^\d{15,22}$/.test(channel)||message.length<1)throw new Error('Enter a valid channel ID and announcement.');await discord('/channels/'+channel+'/messages',{method:'POST',body:JSON.stringify({content:message,allowed_mentions:{parse:[]}})});res.json({ok:true});}catch(e){res.status(400).json({error:safe(e.message)});}});
 app.post('/api/moderation',requireStaff,async(req,res)=>{try{const user=safe(req.body.user_id,24),action=safe(req.body.action,12),reason=safe(req.body.reason,400)||'SolaceCore staff action';if(!/^\d{15,22}$/.test(user))throw new Error('Enter a valid Discord user ID.');if(action==='timeout'){const mins=Math.max(1,Math.min(40320,Number(req.body.minutes)||10));await discord('/guilds/'+guildId+'/members/'+user,{method:'PATCH',body:JSON.stringify({communication_disabled_until:new Date(Date.now()+mins*60000).toISOString(),reason})});}else if(action==='kick'){await discord('/guilds/'+guildId+'/members/'+user,{method:'DELETE',headers:{'X-Audit-Log-Reason':encodeURIComponent(reason)}});}else if(action==='ban'){await discord('/guilds/'+guildId+'/bans/'+user,{method:'PUT',body:JSON.stringify({delete_message_seconds:0,reason})});}else throw new Error('Unsupported moderation action.');await supabase.from('discord_dashboard_audit').insert({guild_id:guildId,actor_id:req.session.staff.id,action:'MOD_'+action.toUpperCase(),target_id:user,details:{reason}}).catch(()=>{});res.json({ok:true});}catch(e){res.status(400).json({error:safe(e.message)});}});
 app.use((err,req,res,next)=>{console.error('[Discord dashboard]',err);res.status(500).json({error:'Unexpected dashboard error.'});});
-function cryptoRandom(){return Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,'0')).join('');}
+function cryptoRandom(){return randomBytes(24).toString('hex');}
 const port=Number(env.PORT||10000);app.listen(port,'0.0.0.0',()=>console.log('[SolaceCore Discord Control] listening on '+port));
