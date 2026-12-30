@@ -148,10 +148,16 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
       if(i.commandName==='ticket-handover'){
         if(!staff(i))return i.reply({content:'Staff permission is required.',ephemeral:true});
         const target=i.options.getUser('member');
+        const targetMember=await i.guild.members.fetch(target.id).catch(()=>null);
+        const {data:gs}=await supabase.from('discord_guild_settings').select('settings').eq('guild_id',guildId).maybeSingle();
+        const configuredRoles=Object.values(gs?.settings?.roles||{}).filter(Boolean);
+        const isStaff=targetMember&&(targetMember.permissions.has(PermissionFlagsBits.ManageChannels)||targetMember.permissions.has(PermissionFlagsBits.ModerateMembers)||targetMember.permissions.has(PermissionFlagsBits.Administrator)||targetMember.roles.cache.some(r=>configuredRoles.includes(r.id)));
+        if(!isStaff)return i.reply({content:'Choose a member with a configured SolaceCore staff role or staff permissions.',ephemeral:true});
         const {data:t,error}=await supabase.from('discord_tickets').select('id,opener_user_id,claimed_by').eq('guild_id',guildId).eq('channel_id',i.channelId).eq('status','OPEN').maybeSingle();
         if(error)throw error;if(!t)return i.reply({content:'Use this command inside an open SolaceCore ticket.',ephemeral:true});
         const {error:updateError}=await supabase.from('discord_tickets').update({claimed_by:target.id}).eq('id',t.id);
         if(updateError)throw updateError;
+        await i.channel.permissionOverwrites.edit(target.id,{ViewChannel:true,SendMessages:true,ReadMessageHistory:true});
         await i.channel.send({embeds:[card('↪️ Ticket handed over', 'This ticket is now assigned to '+target+'.')]});
         return i.reply({content:'Ticket handed over to '+target.tag+'.',ephemeral:true});
       }
@@ -173,7 +179,7 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
         const {data:notes,error}=await supabase.from('discord_member_case_notes').select('author_user_id,note,created_at').eq('guild_id',guildId).eq('discord_user_id',member.id).order('created_at',{ascending:false}).limit(10);
         if(error)throw error;
         const body=(notes||[]).map((n,k)=>'**'+(k+1)+'.** '+safe(n.note,500)+'\\n<@'+n.author_user_id+'> · <t:'+Math.floor(new Date(n.created_at).getTime()/1000)+':R>').join('\\n\\n')||'No private staff notes recorded.';
-        return i.reply({content:body,ephemeral:true});
+        return i.reply({content:body.slice(0,1900),ephemeral:true});
       }
       if(i.commandName==='ticket-report'){
         if(!staff(i))return i.reply({content:'Staff permission is required.',ephemeral:true});
