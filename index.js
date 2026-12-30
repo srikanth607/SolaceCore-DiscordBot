@@ -351,7 +351,7 @@ async function createTicket(interaction, topic, category='general') {
   });
   const {error}=await supabase.from('discord_tickets').insert({guild_id:interaction.guildId,channel_id:channel.id,opener_user_id:interaction.user.id,opener_tag:interaction.user.tag,category});
   if(error) throw error;
-  await channel.send({content:'<@!'+interaction.user.id+'>',embeds:[embed('Support ticket','**Topic:** '+clean(topic,1500)+'\nA staff member will assist you. Do not share passwords or private account credentials.')],components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('solace_ticket_claim').setLabel('Claim Ticket').setEmoji('🙋').setStyle(ButtonStyle.Primary),new ButtonBuilder().setCustomId('solace_ticket_add_member').setLabel('Add Member').setEmoji('➕').setStyle(ButtonStyle.Secondary),new ButtonBuilder().setCustomId('solace_ticket_close').setLabel('Close Ticket').setEmoji('🔒').setStyle(ButtonStyle.Danger)),new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId('solace_ticket_priority').setPlaceholder('Set ticket priority').addOptions({label:'Low',value:'LOW',emoji:'🟢'},{label:'Normal',value:'NORMAL',emoji:'🔵'},{label:'High',value:'HIGH',emoji:'🟠'},{label:'Urgent',value:'URGENT',emoji:'🔴'}))],allowedMentions:{users:[interaction.user.id]}});
+  await channel.send({content:'<@!'+interaction.user.id+'>',embeds:[embed('Support ticket','**Topic:** '+clean(topic,1500)+'\nA staff member will assist you. Do not share passwords or private account credentials.')],components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('solace_ticket_claim').setLabel('Claim Ticket').setEmoji('🙋').setStyle(ButtonStyle.Primary),new ButtonBuilder().setCustomId('solace_ticket_add_member').setLabel('Add Member').setEmoji('➕').setStyle(ButtonStyle.Secondary),new ButtonBuilder().setCustomId('solace_ticket_close').setLabel('Close Ticket').setEmoji('🔒').setStyle(ButtonStyle.Danger)),new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('solace_ticket_details').setLabel('Ticket Details').setEmoji('ℹ️').setStyle(ButtonStyle.Secondary),new ButtonBuilder().setCustomId('solace_ticket_rename').setLabel('Rename Ticket').setEmoji('✏️').setStyle(ButtonStyle.Secondary),new ButtonBuilder().setCustomId('solace_ticket_request_staff').setLabel('Request Staff').setEmoji('🔔').setStyle(ButtonStyle.Success)),new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId('solace_ticket_priority').setPlaceholder('Set ticket priority (staff)').addOptions({label:'Low',value:'LOW',emoji:'🟢'},{label:'Normal',value:'NORMAL',emoji:'🔵'},{label:'High',value:'HIGH',emoji:'🟠'},{label:'Urgent',value:'URGENT',emoji:'🔴'}))],allowedMentions:{users:[interaction.user.id]}});
   return interaction.reply({content:`Your private ticket is ready: ${channel}`,ephemeral:true});
 }
 
@@ -399,6 +399,38 @@ async function handleInteraction(i) {
     if(error) throw error;
     const body=(data||[]).map((t,n)=>'**'+(n+1)+'.** <#'+t.channel_id+'> — '+clean(t.category,80)).join('\n')||'You have no open tickets.';
     return i.reply({ephemeral:true,embeds:[embed('📂 Your Open Tickets',body)]});
+  }
+  if(i.isButton()&&['solace_ticket_details','solace_ticket_rename','solace_ticket_request_staff'].includes(i.customId)) {
+    const {data:ticket,error}=await supabase.from('discord_tickets').select('*').eq('channel_id',i.channelId).eq('status','OPEN').maybeSingle();
+    if(error) throw error;
+    if(!ticket) return i.reply({content:'This ticket is not open.',ephemeral:true});
+    const isOpener=ticket.opener_user_id===i.user.id, isStaff=await canManageTicket(i);
+    if(i.customId==='solace_ticket_details') {
+      return i.reply({ephemeral:true,embeds:[embed('🎫 Ticket Details','**Opened by:** <@'+ticket.opener_user_id+'>\\n**Category:** '+clean(ticket.category,100)+'\\n**Priority:** '+clean(ticket.priority||'NORMAL',20)+'\\n**Claimed by:** '+(ticket.claimed_by?'<@'+ticket.claimed_by+'>':'Not claimed')+'\\n**Created:** '+(ticket.created_at?new Date(ticket.created_at).toUTCString():'Unknown')+'\\n**Status:** Open')]});
+    }
+    if(i.customId==='solace_ticket_rename') {
+      if(!isOpener&&!isStaff) return i.reply({content:'Only the ticket opener or support staff can rename this ticket.',ephemeral:true});
+      const modal=new ModalBuilder().setCustomId('solace_ticket_rename_modal').setTitle('Rename support ticket');
+      modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('ticket_name').setLabel('New ticket name').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(80).setValue(i.channel.name)));
+      return i.showModal(modal);
+    }
+    if(!isOpener&&!isStaff) return i.reply({content:'Only the ticket opener or support staff can request an update.',ephemeral:true});
+    const settings=await getSettings();
+    const roleIds=[...new Set(Object.values(settings.roles||{}).filter(Boolean))];
+    const mentions=roleIds.map(id=>'<@&'+id+'>').join(' ');
+    if(!mentions) return i.reply({content:'No support staff roles are configured yet. Please contact a server administrator.',ephemeral:true});
+    await i.channel.send({content:mentions+' — an update has been requested by '+i.user+'. Please check this ticket.',allowedMentions:{roles:roleIds,users:[i.user.id]}});
+    return i.reply({content:'Support staff have been notified in this ticket.',ephemeral:true});
+  }
+  if(i.isModalSubmit()&&i.customId==='solace_ticket_rename_modal') {
+    const {data:ticket,error}=await supabase.from('discord_tickets').select('*').eq('channel_id',i.channelId).eq('status','OPEN').maybeSingle();
+    if(error) throw error;
+    if(!ticket) return i.reply({content:'This ticket is not open.',ephemeral:true});
+    if(ticket.opener_user_id!==i.user.id&&!await canManageTicket(i)) return i.reply({content:'Only the ticket opener or support staff can rename this ticket.',ephemeral:true});
+    const name=i.fields.getTextInputValue('ticket_name').toLowerCase().trim().replace(/[^a-z0-9-]+/g,'-').replace(/-+/g,'-').replace(/^-|-$/g,'').slice(0,85);
+    if(!name) return i.reply({content:'Enter a valid name using letters or numbers.',ephemeral:true});
+    await i.channel.setName(name);
+    return i.reply({content:'Ticket renamed to **#'+name+'**.',ephemeral:true});
   }
   if(i.isButton()&&i.customId==='solace_ticket_claim') {
     const {data:ticket,error}=await supabase.from('discord_tickets').select('*').eq('channel_id',i.channelId).eq('status','OPEN').maybeSingle();
