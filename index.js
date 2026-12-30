@@ -745,30 +745,11 @@ async function canManageTicket(i) {
 const STAFF_APPLICATION_REVIEWER_ROLE_IDS = ['1576974656840138863','1576974669351755837','1576974673068036126','1576974675400200333'];
 
 const STAFF_APPLICATION_QUESTIONS = [
-  {key:'minecraft_username',label:'Minecraft username',title:'Minecraft username',prompt:'What is your exact Minecraft username? Use the name you currently use on SolaceCore. If you do not play Minecraft, write N/A.',placeholder:'Your in-game username',max:16,style:TextInputStyle.Short},
-  {key:'preferred_role',label:'Preferred staff role',title:'Preferred staff role',prompt:'Which staff role or area are you interested in, and why does it suit you?',placeholder:'Helper, Support, Moderator, etc.',max:300},
-  {key:'availability',label:'Availability and timezone',title:'Availability and timezone',prompt:'What days and times are you usually available? Include your timezone. Do not share your school or work timetable in detail.',placeholder:'Days, approximate hours and timezone',max:500},
-  {key:'community_tenure',label:'Time in the community',title:'Your SolaceCore experience',prompt:'How long have you been part of SolaceCore, and which parts of the community do you know best?',placeholder:'Tell us about your time in SolaceCore',max:700},
-  {key:'experience',label:'Previous experience',title:'Staff experience',prompt:'Have you helped moderate or support another community before? Describe what you did, or explain what you have learned if you are new.',placeholder:'Previous roles, responsibilities or relevant learning',max:1000},
-  {key:'motivation',label:'Why do you want to join staff?',title:'Your motivation',prompt:'Why do you want to become part of the SolaceCore staff team? What do you hope to contribute?',placeholder:'Give a genuine and detailed answer',max:1000},
-  {key:'strengths',label:'Your strengths',title:'Strengths you bring',prompt:'What are three strengths you would bring to the team? Give examples of how they would help members.',placeholder:'Explain your strengths with examples',max:1000},
-  {key:'improvement',label:'Area you want to improve',title:'Learning and improvement',prompt:'What is one skill or area you would like to improve, and what would you do to work on it?',placeholder:'Be honest; everyone has room to improve',max:1000},
-  {key:'friend_rule_break',label:'Friend breaks a rule',title:'Scenario 1 • A friend breaks a rule',prompt:'A friend breaks a server rule and asks you not to take action because you know them. What would you do, and how would you keep the situation fair?',placeholder:'Explain the steps you would take',max:1000},
-  {key:'member_conflict',label:'Two members are arguing',title:'Scenario 2 • Member conflict',prompt:'Two members are arguing in chat. Both claim the other started it. How would you calm things down, gather context and decide what to do?',placeholder:'Describe how you would handle it',max:1000},
-  {key:'staff_conduct',label:'Concern about another staff member',title:'Scenario 3 • Staff conduct',prompt:'You believe another staff member has treated a member unfairly. What would you do? How would you raise the concern without escalating the conflict?',placeholder:'Explain how you would report and document it',max:1000},
-  {key:'uncertain_rule',label:'You are unsure of a rule',title:'Scenario 4 • Unsure what to do',prompt:'A situation comes up and you are not sure which rule applies. What would you do before taking action?',placeholder:'Explain when and how you would ask for help',max:1000},
-  {key:'raid_response',label:'Spam or raid situation',title:'Scenario 5 • Spam or raid',prompt:'A wave of spam or suspicious new accounts appears. What would your priorities be, and when would you escalate to senior staff?',placeholder:'Focus on safe, calm and coordinated moderation',max:1000},
-  {key:'confidentiality',label:'Handling private information',title:'Confidentiality and trust',prompt:'Why must staff keep private tickets, reports and application details confidential? What would you do if someone asked you to share private staff information?',placeholder:'Explain how you would protect member privacy',max:1000},
-  {key:'member_communication',label:'Communicating with members',title:'Clear communication',prompt:'A member is upset and says staff never listen. How would you reply so they feel heard while still keeping the conversation respectful and within the rules?',placeholder:'Write the kind of response you would send',max:1000},
-  {key:'priorities',label:'Managing several situations',title:'Prioritising tasks',prompt:'You receive a support ticket, notice a heated public argument and are asked to help with an event at the same time. How would you decide what to handle first?',placeholder:'Explain your priorities and reasoning',max:1000},
-  {key:'evidence',label:'Checking evidence',title:'Evidence before action',prompt:'A member reports another player but only provides part of a conversation. What information would you check before deciding whether action is needed?',placeholder:'Explain how you would verify the situation fairly',max:1000},
-  {key:'own_mistake',label:'Admitting a mistake',title:'Taking responsibility',prompt:'You take a moderation action and later discover you misunderstood the situation. What would you do next, and how would you communicate the correction?',placeholder:'Explain how you would put things right',max:1000},
-  {key:'special_treatment',label:'Requests for special treatment',title:'Fairness and boundaries',prompt:'A popular member or friend asks you to make an exception to a rule. How would you respond and make sure everyone is treated consistently?',placeholder:'Describe your response',max:1000},
-  {key:'support_ticket',label:'Handling a support ticket',title:'Support and ticket handling',prompt:'A member opens a ticket with a problem you cannot solve yourself. How would you keep them informed and make sure the issue reaches the right person?',placeholder:'Explain the steps you would take',max:1000},
-  {key:'teamwork',label:'Working with the staff team',title:'Teamwork and handovers',prompt:'You need to leave while a member issue is still being handled. What details would you pass to another staff member, and how would you avoid sharing unnecessary private information?',placeholder:'Describe a clear and responsible handover',max:1000},
-  {key:'feedback',label:'Receiving feedback',title:'Learning from feedback',prompt:'A senior staff member gives you feedback that you disagree with at first. How would you handle the conversation and decide what to do next?',placeholder:'Be honest about how you would respond',max:1000},
-  {key:'reliability',label:'Reliability and commitment',title:'Staff responsibility',prompt:'Staff responsibilities can sometimes be repetitive or busy. How would you stay reliable, communicate when unavailable and avoid making promises you cannot keep?',placeholder:'Explain what dependable staff behaviour means to you',max:1000},
-  {key:'final_note',label:'Anything else?',title:'Final note',prompt:'Is there anything else you want the management team to know about your application?',placeholder:'Optional context about your application',max:1000}
+  {key:'availability',label:'Availability',title:'Availability',prompt:'When are you generally available to help? Give approximate days/times and your timezone. No need to share a detailed school or work timetable.',placeholder:'For example: evenings, weekends • IST',max:350},
+  {key:'experience',label:'Relevant experience',title:'Relevant experience',prompt:'What experience or skills would help you in this team? Previous staff experience is not required — explain what you have learned, made or helped with.',placeholder:'A few genuine sentences are enough',max:850},
+  {key:'motivation',label:'Why this team?',title:'Why you want to join',prompt:'Why did you choose this team, and what useful contribution would you like to make to SolaceCore?',placeholder:'Tell us what interests you and what you can contribute',max:850},
+  {key:'teamwork',label:'Teamwork',title:'Teamwork and communication',prompt:'If you are unsure how to handle a task or cannot finish something on time, what would you do?',placeholder:'Explain how you would communicate and ask for help',max:700},
+  {key:'final_note',label:'Anything else?',title:'Anything else? (optional)',prompt:'Is there anything else you want the review team to know? You can type SKIP if you have nothing else to add.',placeholder:'Optional final note',max:700}
 ];
 
 const STAFF_APPLICATION_CATEGORIES = [
@@ -789,6 +770,7 @@ const STAFF_APPLICATION_EXTRA_QUESTIONS = {
     {key:'staff_judgement',label:'Moderation judgement',title:'Moderation judgement',prompt:'How would you make a fair moderation decision when two people give different accounts of the same incident?',placeholder:'Explain how you would check context and apply rules consistently',max:1000}
   ],
   'Minecraft Staff': [
+    {key:'minecraft_username',label:'Minecraft username',title:'Minecraft username',prompt:'What is your Minecraft username? If you do not have one yet, type N/A.',placeholder:'In-game username or N/A',max:16},
     {key:'mc_experience',label:'Minecraft experience',title:'Minecraft experience',prompt:'Which SolaceCore game modes do you know best, and what common player issues could you help with?',placeholder:'Describe your game knowledge and relevant experience',max:1000},
     {key:'mc_scenario',label:'In-game scenario',title:'In-game scenario',prompt:'A player reports suspected cheating but you did not witness it. How would you gather information and handle the report fairly?',placeholder:'Describe the checks you would make and when you would escalate',max:1000}
   ],
@@ -836,7 +818,8 @@ function getStaffApplicationQuestions(applicationType) {
 async function sendStaffApplicationDM(user,applicationId,applicationType,index) {
   const questions=getStaffApplicationQuestions(applicationType),q=questions[index];
   if(!q) return;
-  const questionEmbed=embed(applicationType+' application • Question '+(index+1)+' of '+questions.length,q.prompt,0x263b57);
+  const progress=Math.round(((index+1)/questions.length)*100);
+  const questionEmbed=embed(applicationType+' application • '+(index+1)+'/'+questions.length,'**Progress:** '+progress+'%\n\n'+q.prompt+'\n\n**Reply to this DM with your answer.**'+(q.key==='final_note'?' Type **SKIP** if you have nothing to add.':''),0x263b57);
   questionEmbed.setFooter({text:'SolaceCore • Reply with your answer. It will be saved privately.'});
   await user.send({embeds:[questionEmbed]});
 }
@@ -1423,7 +1406,7 @@ We're looking for people who are helpful, fair and dependable — people who wan
 • New applicants are welcome — previous staff experience isn't required
 
 📋 **What's in the application?**
-Choose one of **10 application categories**. The bot will DM you a tailored set of questions, one at a time, and save each reply automatically. No application ticket is needed while you answer.
+Choose from **10 team categories**. The bot will DM you around **6–8 short questions** tailored to that team. Reply to each question; answers save automatically. No application ticket is needed while you answer.
 
 🛡️ **What we'll ask about**
 • Your experience, availability and reasons for applying
@@ -1434,7 +1417,7 @@ Choose one of **10 application categories**. The bot will DM you a tailored set 
 🔎 **What happens after you apply?**
 **Choose category → Answer DM questions → Management review → Possible interview ticket → Final decision**
 
-Your application is private and only the designated application reviewers can access it. Be honest and give answers in your own words. Never share passwords, login codes or private contact details. Applying does not guarantee a position.`,0x263b57).setFooter({text:'SolaceCore • Staff Applications • solacecore-staff-application-panel-v4'});
+Your application is private and only the designated application reviewers can access it. Be honest and give answers in your own words. Never share passwords, login codes or private contact details. Applying does not guarantee a position.`,0x263b57).setFooter({text:'SolaceCore • Staff Applications • solacecore-staff-application-panel-v5'});
       const rows=[new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId('sc_staff_apply_open').setLabel('Start Application').setStyle(ButtonStyle.Primary).setEmoji('🛡️'),
         new ButtonBuilder().setCustomId('sc_staff_apply_guidelines').setLabel('Guidelines & Process').setStyle(ButtonStyle.Secondary).setEmoji('📋')
@@ -2182,8 +2165,9 @@ client.on('messageCreate',async message=>{
     }
     const raw=message.content||'';
     if(!raw.trim()) return message.reply('Please send your answer as a text message so I can save it.');
-    const value=clean(raw,q.max);
-    if(value.length<2) return message.reply('Please add a little more detail before saving this answer.');
+    const skipped=q.key==='final_note'&&raw.trim().toLowerCase()==='skip';
+    const value=skipped?'Skipped':clean(raw,q.max);
+    if(value.length<2&&!skipped) return message.reply('Please add a little more detail before saving this answer.');
     if(q.key==='minecraft_username'&&app.application_type==='Minecraft Staff'&&!/^[A-Za-z0-9_]{3,16}$/.test(value)) return message.reply('For Minecraft Staff applications, enter a valid Minecraft username (3–16 letters, numbers or underscores).');
     const answers={...(app.answers||{}),[q.key]:value};
     const {data:updated,error:updateError}=await supabase.from('discord_staff_applications').update({answers}).eq('id',app.id).eq('status','DRAFT').eq('current_question',index).select('id').maybeSingle();
