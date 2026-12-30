@@ -406,7 +406,7 @@ async function handleInteraction(i) {
     if(!ticket) return i.reply({content:'This ticket is not open.',ephemeral:true});
     const isOpener=ticket.opener_user_id===i.user.id, isStaff=await canManageTicket(i);
     if(i.customId==='solace_ticket_details') {
-      return i.reply({ephemeral:true,embeds:[embed('🎫 Ticket Details','**Opened by:** <@'+ticket.opener_user_id+'>\\n**Category:** '+clean(ticket.category,100)+'\\n**Priority:** '+clean(ticket.priority||'NORMAL',20)+'\\n**Claimed by:** '+(ticket.claimed_by?'<@'+ticket.claimed_by+'>':'Not claimed')+'\\n**Created:** '+(ticket.created_at?new Date(ticket.created_at).toUTCString():'Unknown')+'\\n**Status:** Open')]});
+      return i.reply({ephemeral:true,embeds:[embed('🎫 Ticket Details','**Opened by:** <@'+ticket.opener_user_id+'>\n**Category:** '+clean(ticket.category,100)+'\n**Priority:** '+clean(ticket.priority||'NORMAL',20)+'\n**Claimed by:** '+(ticket.claimed_by?'<@'+ticket.claimed_by+'>':'Not claimed')+'\n**Created:** '+(ticket.created_at?new Date(ticket.created_at).toUTCString():'Unknown')+'\n**Status:** Open')]});
     }
     if(i.customId==='solace_ticket_rename') {
       if(!isOpener&&!isStaff) return i.reply({content:'Only the ticket opener or support staff can rename this ticket.',ephemeral:true});
