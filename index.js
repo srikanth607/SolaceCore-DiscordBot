@@ -326,18 +326,107 @@ function solaceEmojiText(keywords=[],slot=0,fallback='✨') {
   const emoji=solaceCustomEmoji(keywords,slot,fallback);
   return typeof emoji==='string'?emoji:(emoji.animated?'<a:'+emoji.name+':'+emoji.id+'>':'<:'+emoji.name+':'+emoji.id+'>');
 }
+const TICKET_CATEGORY_HELP = {
+  general:'General questions or help that does not fit another topic.',
+  login:'Cannot join, login errors, whitelist or access problems.',
+  connection:'Lag, high ping, timeouts or frequent disconnects.',
+  account:'Account access, profile or username-related help.',
+  link:'Linking your Minecraft and Discord accounts.',
+  rank:'Rank permissions, benefits or missing rank access.',
+  rankup:'Rank progression or rank-up requests.',
+  purchase:'Store orders, purchases or missing purchased items.',
+  payment:'Failed, pending or duplicate payment issues.',
+  refund:'Request a review of an eligible refund.',
+  lifesteal:'Lifesteal mode gameplay or mode-specific issues.',
+  survival:'Survival world gameplay and server features.',
+  prison:'Prison mines, cells, progression or prison features.',
+  oneblock:'OneBlock island, progression or challenges.',
+  ffa:'Free-for-all mode and match issues.',
+  items:'Lost, missing or incorrectly delivered items.',
+  inventory:'Inventory, ender chest or item display problems.',
+  economy:'Money, shards, credits, balances or transactions.',
+  trade:'Player-to-player trade disputes or failed trades.',
+  clan:'Clan membership, permissions or clan features.',
+  claim:'Land claims, protections or region access.',
+  grief:'Report suspected griefing; include evidence if available.',
+  player:'Report a player for a rule concern.',
+  staff:'Raise a concern about staff conduct for review.',
+  bug:'Report a reproducible bug or technical fault.',
+  suggestion:'Suggest an improvement or new feature.',
+  event:'Event registration, participation or event questions.',
+  ban:'Request a review of a Minecraft ban or mute.',
+  recovery:'Missing progress or data recovery enquiry.',
+  other:'Use this if none of the listed topics fit.',
+  verify:'Verification, membership access or onboarding.',
+  roles:'Role access, missing roles or role requests.',
+  channels:'Cannot see or access a Discord channel.',
+  bot:'Bot outage, errors or unexpected bot behaviour.',
+  commands:'How to use a bot command or command errors.',
+  events:'Discord event registration or participation.',
+  teams:'Teams, team membership or captain voting.',
+  brackets:'Tournament brackets, seeding or match results.',
+  tickets:'A problem with the ticket system itself.',
+  voice:'Voice channel access, audio or connection problems.',
+  text:'Text channel access, sending or viewing messages.',
+  messages:'Message delivery, formatting or chat problems.',
+  moderation:'Report a moderation concern for staff review.',
+  appeal:'Request a review of a Discord moderation action.',
+  application:'Questions about the staff application process.',
+  partnership:'Partnership enquiries and applications.',
+  community:'General community concerns or member support.',
+  safety:'Report harassment or a safety concern privately.',
+  permissions:'Role permissions or channel permission problems.',
+  notifications:'Notification settings, pings or role mentions.',
+  profile:'Nickname, profile or server identity help.',
+  media:'Images, attachments, stickers or emoji issues.',
+  server:'Discord server setup or configuration issue.'
+};
+const TICKET_CATEGORY_EMOJI = {
+  general:'💬',login:'🚪',connection:'📶',account:'👤',link:'🔗',rank:'🏅',rankup:'⬆️',
+  purchase:'🛒',payment:'💳',refund:'↩️',lifesteal:'❤️',survival:'🌲',prison:'⛓️',
+  oneblock:'🧱',ffa:'⚔️',items:'📦',inventory:'🎒',economy:'💰',trade:'🤝',clan:'🛡️',
+  claim:'🏡',grief:'🚨',player:'👮',staff:'🧑‍💼',bug:'🐛',suggestion:'💡',event:'📅',
+  ban:'⚖️',recovery:'♻️',other:'❔',verify:'✅',roles:'🎭',channels:'📁',bot:'🤖',
+  commands:'⌨️',events:'📅',teams:'👥',brackets:'🏆',tickets:'🎫',voice:'🎙️',text:'💬',
+  messages:'✉️',moderation:'🛡️',appeal:'⚖️',application:'📝',partnership:'🤝',
+  community:'🌐',safety:'🆘',permissions:'🔐',notifications:'🔔',profile:'🪪',media:'🖼️',
+  server:'🖥️'
+};
+function ticketMenuEmoji(value) {
+  const suffix=value.split('_').slice(1).join('_');
+  const guild=client.guilds.cache.get(guildId);
+  const pool=guild?[...guild.emojis.cache.values()]:customEmojiPool;
+  const terms=suffix.split('_');
+  const match=pool.find(e=>terms.some(term=>term.length>2&&e.name.toLowerCase().includes(term)));
+  if(match) return {id:match.id,name:match.name,animated:match.animated};
+  return TICKET_CATEGORY_EMOJI[suffix]||'🎫';
+}
 function ticketPanelComponents(mcPage=0,dcPage=0) {
   const makeMenu=(kind,items,page,placeholder)=>new ActionRowBuilder().addComponents(
     new StringSelectMenuBuilder()
       .setCustomId('solace_ticket_select_'+kind)
-      .setPlaceholder(placeholder+' • Page '+(page+1)+'/2')
-      .addOptions(items.slice(page*25,(page+1)*25).map(([value,label],index)=>({label,value,description:'Open a private '+(kind==='mc'?'Minecraft':'Discord')+' support ticket',emoji:solaceCustomEmoji([value.split('_')[1],label.split(/[ /-]/)[0]],(kind==='mc'?0:30)+page*25+index,kind==='mc'?'⛏️':'💬')})))
+      .setPlaceholder(placeholder+' — choose a topic (page '+(page+1)+'/2)')
+      .addOptions(items.slice(page*25,(page+1)*25).map(([value,label])=>({
+        label,
+        value,
+        description:TICKET_CATEGORY_HELP[value.split('_').slice(1).join('_')]||'Choose this topic to open a private support ticket.',
+        emoji:ticketMenuEmoji(value)
+      })))
   );
   const makePager=(kind,page)=>new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId('solace_ticket_page_'+kind+'_0').setLabel('Previous '+(kind==='mc'?'Minecraft':'Discord')).setStyle(ButtonStyle.Secondary).setDisabled(page===0),
     new ButtonBuilder().setCustomId('solace_ticket_page_'+kind+'_1').setLabel('Next '+(kind==='mc'?'Minecraft':'Discord')).setStyle(ButtonStyle.Secondary).setDisabled(page===1)
   );
-  return [makeMenu('mc',MC_TICKET_CATEGORIES,mcPage,'⛏️ Minecraft Tickets'),makeMenu('dc',DC_TICKET_CATEGORIES,dcPage,'💬 Discord Tickets'),makePager('mc',mcPage),makePager('dc',dcPage),new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('solace_ticket_guide').setLabel('Ticket Guide').setEmoji(solaceCustomEmoji(['guide','book','help'],0,'📘')).setStyle(ButtonStyle.Secondary),new ButtonBuilder().setCustomId('solace_ticket_mine').setLabel('My Tickets').setEmoji(solaceCustomEmoji(['ticket','folder','support'],1,'📂')).setStyle(ButtonStyle.Primary))];
+  return [
+    makeMenu('mc',MC_TICKET_CATEGORIES,mcPage,'⛏️ Minecraft support'),
+    makeMenu('dc',DC_TICKET_CATEGORIES,dcPage,'💬 Discord support'),
+    makePager('mc',mcPage),
+    makePager('dc',dcPage),
+    new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('solace_ticket_guide').setLabel('How tickets work').setEmoji('📘').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId('solace_ticket_mine').setLabel('My open tickets').setEmoji('📂').setStyle(ButtonStyle.Primary)
+    )
+  ];
 }
 
 async function ensureTicketPanel() {
@@ -357,13 +446,20 @@ async function ensureTicketPanel() {
   );
   const matches=[...recent.values()].filter(isPanel).sort((a,b)=>a.createdTimestamp-b.createdTimestamp);
   if(!existing) existing=matches[0]||null;
-  const panel=embed('SolaceCore Support Centre','**One Community. One Experience.**\n\nChoose a category from either menu below to get help from the SolaceCore team. Every ticket opens a private room, so you can explain the issue safely and share relevant details.')
-    .addFields(
-      {name:'⛏️ Minecraft Support',value:'Server access, ranks, purchases, gameplay, player reports and bugs.',inline:true},
-      {name:'💬 Discord Support',value:'Roles, bot issues, events, moderation, account linking and community help.',inline:true},
-      {name:'⚡ How support works',value:'**1.** Pick a category.\n**2.** Describe the issue in your private ticket.\n**3.** A staff member will claim it and reply there.',inline:false},
-      {name:'🔒 Keep your account safe',value:'Never share passwords, one-time codes, recovery keys or payment details. Staff will never need them.',inline:false}
-    ).setFooter({text:marker+' • Private support'});
+  const panel=embed('SolaceCore Support Centre',
+    '**Need help? You are in the right place.**\\n\\n'+
+    'Choose the closest matching topic from the **Minecraft** or **Discord** menu. Each option explains what it covers. Use the page buttons to see every topic.\\n\\n'+
+    '**Not sure which one to pick?** Choose General Help or Other Issue — staff can redirect your ticket.\\n\\n'+
+    '**What happens next**\\n'+
+    '1. Select one topic.\\n'+
+    '2. A private ticket opens for you and the support team.\\n'+
+    '3. Explain what happened and include useful screenshots or error messages.\\n\\n'+
+    '**Privacy:** Never share passwords, login codes, recovery keys or payment details. Staff will never ask for them.'
+  ).addFields(
+    {name:'⛏️ Minecraft help',value:'Joining • Ranks • Store • Survival • Lifesteal • Prison • OneBlock • Reports',inline:true},
+    {name:'💬 Discord help',value:'Verification • Roles • Channels • Bot • Events • Appeals • Partnerships',inline:true},
+    {name:'📂 Quick tools',value:'**How tickets work** explains the process. **My open tickets** shows your existing support rooms.',inline:false}
+  ).setFooter({text:marker+' • Select a topic to begin'});
   const payload={embeds:[panel],components:ticketPanelComponents(),allowedMentions:{parse:[]}};
   if(existing) await existing.edit(payload);
   else existing=await channel.send(payload);
@@ -458,7 +554,13 @@ async function handleInteraction(i) {
   if(i.isButton()&&i.customId.startsWith('solace_ticket_page_')) {
     const parts=i.customId.split('_');
     const kind=parts[3],page=Number(parts[4]);
-    const mcPage=kind==='mc'?page:0,dcPage=kind==='dc'?page:0;
+    const currentPage=(which)=>{
+      const row=i.message.components.find(r=>r.components.some(c=>c.customId==='solace_ticket_page_'+which+'_0'));
+      const disabled=row?.components.find(c=>c.disabled);
+      return disabled?.customId?.endsWith('_1')?1:0;
+    };
+    const mcPage=kind==='mc'?page:currentPage('mc');
+    const dcPage=kind==='dc'?page:currentPage('dc');
     return i.update({components:ticketPanelComponents(mcPage,dcPage)});
   }
   if(i.isStringSelectMenu()&&i.customId==='solace_ticket_select_mc') {
@@ -483,7 +585,7 @@ async function handleInteraction(i) {
     await supabase.from('discord_security_incidents').insert({guild_id:i.guildId,incident_type:'VERIFICATION_COMPLETE',actor_user_id:i.user.id,severity:'LOW',details:{roleId}});
     return i.reply({content:'✅ Verification complete. Welcome to SolaceCore!',ephemeral:true});
   }
-  if(i.isButton()&&i.customId==='solace_ticket_guide') return i.reply({ephemeral:true,content:'Choose a category, explain the issue clearly, and include relevant screenshots or error messages. Never share passwords, one-time codes, or recovery keys.'});
+  if(i.isButton()&&i.customId==='solace_ticket_guide') return i.reply({ephemeral:true,embeds:[embed('How SolaceCore tickets work','**1. Choose a topic** from the Minecraft or Discord menu. Each option includes a short explanation.\\n\\n**2. Explain the issue** in the private channel that opens. Include the relevant username, what you were trying to do, what happened, and any useful screenshot or error message.\\n\\n**3. Wait for staff** — a team member can claim the ticket and help you. Please keep replies in the same ticket.\\n\\n**Choose General Help or Other Issue** if you are unsure. Staff can move your request to the right place.\\n\\n**Account safety:** Never share passwords, one-time codes, recovery keys or payment details.') ]});
   if(i.isButton()&&i.customId==='solace_ticket_mine') {
     const {data,error}=await supabase.from('discord_tickets').select('channel_id,category,created_at').eq('guild_id',i.guildId).eq('opener_user_id',i.user.id).eq('status','OPEN').order('created_at',{ascending:false}).limit(10);
     if(error) throw error;
