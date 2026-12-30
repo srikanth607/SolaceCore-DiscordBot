@@ -618,16 +618,17 @@ Your application opens a private application ticket. The bot asks one question a
 Your completed application goes to the private staff review channel. Shortlisted applicants may be invited to an interview. Applying does not guarantee a position.`,0x263b57)]});
   }
   if(i.isButton()&&i.customId==='sc_staff_apply_open') {
+    await i.deferReply({ephemeral:true});
     const settings=await getSettings(i.guildId);
     const reviewId=settings.staffApplicationsChannelId||settings.channels?.staffApplications;
     const review=reviewId?await client.channels.fetch(reviewId).catch(()=>null):null;
-    if(!review?.isTextBased()||typeof review.send!=='function') return i.reply({content:'Applications are temporarily unavailable because the private review channel is not configured. Please contact a server administrator.',ephemeral:true});
+    if(!review?.isTextBased()||typeof review.send!=='function') return i.editReply({content:'Applications are temporarily unavailable because the private review channel is not configured. Please contact a server administrator.',ephemeral:true});
     const {data:existing,error:lookupError}=await supabase.from('discord_staff_applications').select('id,application_channel_id,status').eq('guild_id',i.guildId).eq('discord_user_id',i.user.id).in('status',['DRAFT','SUBMITTED','REVIEWING','INTERVIEW','ON_HOLD']).limit(1);
     if(lookupError) throw lookupError;
-    if(existing?.length) return i.reply({content:existing[0].application_channel_id?'You already have an active application: <#'+existing[0].application_channel_id+'>. Continue there.':'You already have an active staff application. Please wait for the team to review it.',ephemeral:true});
+    if(existing?.length) return i.editReply({content:existing[0].application_channel_id?'You already have an active application: <#'+existing[0].application_channel_id+'>. Continue there.':'You already have an active staff application. Please wait for the team to review it.',ephemeral:true});
     const reviewerRoles=STAFF_APPLICATION_REVIEWER_ROLE_IDS.map(id=>i.guild.roles.cache.get(id)).filter(Boolean);
     const parent=await i.guild.channels.fetch('1587774018662961224').catch(()=>null);
-    if(!reviewerRoles.length||!parent||parent.type!==ChannelType.GuildCategory) return i.reply({content:'The private application category or designated reviewer roles are unavailable. Please contact management.',ephemeral:true});
+    if(!reviewerRoles.length||!parent||parent.type!==ChannelType.GuildCategory) return i.editReply({content:'The private application category or designated reviewer roles are unavailable. Please contact management.',ephemeral:true});
     const {data:app,error}=await supabase.from('discord_staff_applications').insert({guild_id:i.guildId,discord_user_id:i.user.id,discord_tag:i.user.tag,minecraft_username:null,position:'Pending',answers:{},status:'DRAFT',current_question:0}).select('id').single();
     if(error) throw error;
     let channel=null;
@@ -649,7 +650,7 @@ Your completed application goes to the private staff review channel. Shortlisted
       if(updateError) throw updateError;
       await channel.send({content:i.user.toString(),embeds:[embed('Welcome to your staff application','This is your **private application ticket**. The bot will ask '+STAFF_APPLICATION_QUESTIONS.length+' questions, one at a time. Select **Answer this question**, submit your reply, and the next question will appear. Your progress is saved as you go.\\n\\nOnly the designated application reviewers can access this ticket. Please be honest and detailed. Do not share passwords, login codes, private contact details or other sensitive information.',0x263b57)],allowedMentions:{users:[i.user.id]}});
       await sendStaffApplicationQuestion(channel,app.id,0);
-      return i.reply({content:'Your private staff application ticket is ready: '+channel+'. Answer each question there to continue.',ephemeral:true});
+      return i.editReply({content:'Your private staff application ticket is ready: '+channel+'. Answer each question there to continue.'});
     } catch(error) {
       if(channel) await channel.delete('Rollback failed staff application setup').catch(()=>{});
       await supabase.from('discord_staff_applications').delete().eq('id',app.id).eq('guild_id',i.guildId);
