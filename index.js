@@ -138,7 +138,7 @@ async function requestModerationCase(interaction, action, target, reason, durati
   const parentId=settings.moderationTicketCategoryId||settings.ticketCategoryId||'1587777792353771570';
   const parent=await interaction.guild.channels.fetch(parentId).catch(()=>null);
   if(!parent||parent.type!==ChannelType.GuildCategory) return interaction.editReply({content:'The moderation ticket category is unavailable. Please contact an administrator.'});
-  const reviewId=settings.modLogChannelId;
+  const reviewId=settings.moderationReviewChannelId||'1587775025065492523';
   const review=reviewId?await interaction.guild.channels.fetch(reviewId).catch(()=>null):null;
   if(!review?.isTextBased()||typeof review.send!=='function') return interaction.editReply({content:'The moderation review channel is not configured or is unavailable.'});
   const staffRoleIds=[...new Set([
