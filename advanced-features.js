@@ -31,6 +31,7 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
     new SlashCommandBuilder().setName('partner-apply').setDescription('Apply to become an official SolaceCore partner').addStringOption(o=>o.setName('server_name').setDescription('Your Discord server name').setMaxLength(80).setRequired(true)).addStringOption(o=>o.setName('invite').setDescription('Permanent Discord invite link').setMaxLength(200).setRequired(true)).addStringOption(o=>o.setName('description').setDescription('Tell us about your community').setMaxLength(500).setRequired(true)),
     new SlashCommandBuilder().setName('partner-review').setDescription('Approve or reject a partner application').addStringOption(o=>o.setName('application_id').setDescription('Application ID').setRequired(true)).addBooleanOption(o=>o.setName('approve').setDescription('Approve this application').setRequired(true)).addStringOption(o=>o.setName('note').setDescription('Optional review note').setMaxLength(300).setRequired(false)),
     new SlashCommandBuilder().setName('partner-channel').setDescription('Set the channel for automatic partner announcements').addChannelOption(o=>o.setName('channel').setDescription('Partner announcement channel').addChannelTypes(ChannelType.GuildText).setRequired(true)),
+    new SlashCommandBuilder().setName('partner-review-channel').setDescription('Set the private staff channel for partner applications').addChannelOption(o=>o.setName('channel').setDescription('Staff review channel').addChannelTypes(ChannelType.GuildText).setRequired(true)),
     new SlashCommandBuilder().setName('partner-list').setDescription('View approved SolaceCore partners'),
     new SlashCommandBuilder().setName('partner-pause').setDescription('Pause or reactivate an approved partner').addStringOption(o=>o.setName('partner_id').setDescription('Partner ID').setRequired(true)).addBooleanOption(o=>o.setName('paused').setDescription('Pause this partner').setRequired(true)),
     new SlashCommandBuilder().setName('partner-stats').setDescription('View partner programme statistics')
@@ -115,6 +116,22 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
   const pollTimer=setInterval(()=>finishPolls().catch(e=>logError('poll scheduler',e)),30000);pollTimer.unref?.();
   const giveawayTimer=setInterval(()=>finishGiveaways().catch(e=>logError('giveaway scheduler',e)),30000);giveawayTimer.unref?.();
   const ticketReminderTimer=setInterval(()=>remindInactiveTickets().catch(e=>logError('ticket inactivity reminders',e)),15*60*1000);ticketReminderTimer.unref?.();
+  async function expirePartners(){
+    const now=new Date().toISOString();
+    const {data:due,error}=await supabase.from('discord_partners').select('id,server_name,announcement_channel_id,announcement_message_id').eq('guild_id',guildId).eq('status','APPROVED').lte('expires_at',now).limit(50);
+    if(error)throw error;
+    for(const p of due||[]){
+      const {data:updated,error:updateError}=await supabase.from('discord_partners').update({status:'EXPIRED',updated_at:now}).eq('id',p.id).eq('status','APPROVED').select('id').maybeSingle();
+      if(updateError)throw updateError;
+      if(!updated)continue;
+      const channel=p.announcement_channel_id?await client.channels.fetch(p.announcement_channel_id).catch(()=>null):null;
+      if(channel?.isTextBased()&&p.announcement_message_id){
+        const msg=await channel.messages.fetch(p.announcement_message_id).catch(()=>null);
+        if(msg)await msg.edit({embeds:[card('⌛ Partnership review due: '+safe(p.server_name,80),'This listing has reached its 90-day review date and is temporarily removed from the active partner programme.')],components:[]}).catch(()=>{});
+      }
+    }
+  }
+  const partnerExpiryTimer=setInterval(()=>expirePartners().catch(e=>logError('partner expiry scheduler',e)),15*60*1000);partnerExpiryTimer.unref?.();
 
   async function handle(i){
     if(!i.inGuild()||i.guildId!==guildId)return false;
@@ -194,6 +211,14 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
         const settings={...(row?.settings||{}),partnerChannelId:channel.id};
         const {error:saveError}=await supabase.from('discord_guild_settings').upsert({guild_id:guildId,settings,updated_by:i.user.id,updated_at:new Date().toISOString()},{onConflict:'guild_id'});if(saveError)throw saveError;
         return i.reply({content:'Automatic partner announcements will be posted in '+channel+'.',ephemeral:true});
+      }
+      if(i.commandName==='partner-review-channel'){
+        if(!await staff(i,supabase,guildId))return i.reply({content:'Staff permission is required.',ephemeral:true});
+        const channel=i.options.getChannel('channel');
+        const {data:row,error}=await supabase.from('discord_guild_settings').select('settings').eq('guild_id',guildId).maybeSingle();if(error)throw error;
+        const settings={...(row?.settings||{}),partnerReviewChannelId:channel.id};
+        const {error:saveError}=await supabase.from('discord_guild_settings').upsert({guild_id: guildId,settings,updated_by:i.user.id,updated_at:new Date().toISOString()},{onConflict:'guild_id'});if(saveError)throw saveError;
+        return i.reply({content:'Partner applications will be sent to '+channel+'.',ephemeral:true});
       }
       if(i.commandName==='partner-review'){
         if(!await staff(i,supabase,guildId))return i.reply({content:'Staff permission is required.',ephemeral:true});
