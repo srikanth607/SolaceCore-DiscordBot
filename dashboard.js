@@ -179,6 +179,27 @@ app.get('/api/server',requireStaff,async(req,res)=>{try{const [guild,channels,ro
 app.get('/api/channels',requireStaff,async(req,res)=>{try{const channels=await discord('/guilds/'+guildId+'/channels');res.json({channels:channels.filter(x=>x.type===0||x.type===5).map(x=>({id:x.id,name:x.name,type:x.type}))});}catch(e){res.status(502).json({error:safe(e.message)});}});
 app.post('/api/announce',requireStaff,async(req,res)=>{try{const channel=safe(req.body.channel_id,24),message=safe(req.body.message,1800);if(!/^\d{15,22}$/.test(channel)||message.length<1)throw new Error('Enter a valid channel ID and announcement.');await discord('/channels/'+channel+'/messages',{method:'POST',body:JSON.stringify({content:message,allowed_mentions:{parse:[]}})});res.json({ok:true});}catch(e){res.status(400).json({error:safe(e.message)});}});
 app.post('/api/moderation',requireStaff,async(req,res)=>{try{const user=safe(req.body.user_id,24),action=safe(req.body.action,12),reason=safe(req.body.reason,400)||'SolaceCore staff action';if(!/^\d{15,22}$/.test(user))throw new Error('Enter a valid Discord user ID.');if(action==='timeout'){const mins=Math.max(1,Math.min(40320,Number(req.body.minutes)||10));await discord('/guilds/'+guildId+'/members/'+user,{method:'PATCH',body:JSON.stringify({communication_disabled_until:new Date(Date.now()+mins*60000).toISOString()}),headers:{'X-Audit-Log-Reason':encodeURIComponent(reason)}});}else if(action==='kick'){await discord('/guilds/'+guildId+'/members/'+user,{method:'DELETE',headers:{'X-Audit-Log-Reason':encodeURIComponent(reason)}});}else if(action==='ban'){await discord('/guilds/'+guildId+'/bans/'+user,{method:'PUT',body:JSON.stringify({delete_message_seconds:0}),headers:{'X-Audit-Log-Reason':encodeURIComponent(reason)}});}else throw new Error('Unsupported moderation action.');await supabase.from('discord_moderation_logs').insert({guild_id:guildId,target_user_id:user,moderator_user_id:req.session.staff.id,moderator_tag:req.session.staff.username,action:action.toUpperCase(),reason,duration_seconds:action==='timeout'?Math.max(1,Math.min(40320,Number(req.body.minutes)||10))*60:null});await supabase.from('discord_dashboard_audit').insert({guild_id:guildId,actor_user_id:req.session.staff.id,action:'MOD_'+action.toUpperCase(),target_type:'discord_user',target_id:user,details:{reason}});res.json({ok:true});}catch(e){res.status(400).json({error:safe(e.message)});}});
+
+app.get('/api/operations',requireStaff,async(req,res)=>{try{
+ const [tickets,suggestions,giveaways,polls,cases]=await Promise.all([
+  supabase.from('discord_tickets').select('id,status,priority,claimed_by,created_at,closed_at').eq('guild_id',guildId).order('created_at',{ascending:false}).limit(500),
+  supabase.from('discord_suggestions').select('id,discord_user_id,idea,status,created_at').eq('guild_id',guildId).order('created_at',{ascending:false}).limit(40),
+  supabase.from('discord_giveaways').select('id,prize,status,ends_at,winner_count').eq('guild_id',guildId).order('created_at',{ascending:false}).limit(20),
+  supabase.from('discord_polls').select('id,question,status,ends_at').eq('guild_id',guildId).order('created_at',{ascending:false}).limit(20),
+  supabase.from('discord_member_case_notes').select('id,discord_user_id,author_user_id,note,created_at').eq('guild_id',guildId).order('created_at',{ascending:false}).limit(30)
+ ]);
+ const all=[tickets,suggestions,giveaways,polls,cases];
+ res.json({tickets:tickets.data||[],suggestions:suggestions.data||[],giveaways:giveaways.data||[],polls:polls.data||[],caseNotes:cases.data||[],warnings:all.filter(x=>x.error).map(x=>x.error.message)});
+}catch(e){res.status(500).json({error:safe(e.message)});}});
+app.post('/api/suggestion-review',requireStaff,async(req,res)=>{try{
+ const id=safe(req.body.id,40),decision=safe(req.body.decision,12).toUpperCase();
+ if(!/^[0-9a-f-]{36}$/i.test(id)||!['APPROVED','DECLINED'].includes(decision))throw new Error('Invalid suggestion review.');
+ const {data:s,error}=await supabase.from('discord_suggestions').update({status:decision,reviewed_by:req.session.staff.id,reviewed_at:new Date().toISOString()}).eq('id',id).eq('guild_id',guildId).eq('status','PENDING').select('idea,discord_user_id,channel_id,message_id').maybeSingle();
+ if(error)throw error;if(!s)throw new Error('Suggestion was already reviewed.');
+ if(s.channel_id&&s.message_id){const statusEmbed={title:'💡 Community Suggestion',description:safe(s.idea,1500)+'\\n\\n**Status:** '+decision+' by <@'+req.session.staff.id+'>',color:decision==='APPROVED'?0x39c987:0x788797};await discord('/channels/'+s.channel_id+'/messages/'+s.message_id,{method:'PATCH',body:JSON.stringify({embeds:[statusEmbed],components:[]})}).catch(()=>{});}
+ res.json({ok:true});
+}catch(e){res.status(400).json({error:safe(e.message)});}});
+
 app.use((err,req,res,next)=>{console.error('[Discord dashboard]',err);res.status(500).json({error:'Unexpected dashboard error.'});});
 function cryptoRandom(){return randomBytes(24).toString('hex');}
 const port=Number(env.PORT||10000);app.listen(port,'0.0.0.0',()=>console.log('[SolaceCore Discord Control] listening on '+port));
