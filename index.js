@@ -2125,7 +2125,6 @@ client.once('clientReady',async()=>{
   } catch(e){logError('register commands',e);}
   await ensureTicketPanel().catch(e=>logError('ticket panel setup',e));
   await ensureStaffPanelCategory().catch(e=>logError('staff panel category setup',e));
-  await ensurePartnerApplicationPanel().catch(e=>logError('partner application panel auto-sync',e));
   await ensureStaffApplicationPanel().catch(e=>logError('staff application panel auto-sync',e));
   await repairLegacyStaffApplicationQueue().catch(e=>logError('legacy staff application recovery',e));
   await syncLeaderboardPost().catch(e=>logError('leaderboard sync',e));
