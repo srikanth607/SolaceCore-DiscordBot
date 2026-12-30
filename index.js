@@ -19,7 +19,7 @@ const supabase = createClient(env.SUPABASE_URL, supabaseSecret, {
 const guildId = env.DISCORD_GUILD_ID;
 const websiteUrl = (env.SOLACE_WEBSITE_URL || 'https://solacecore.onrender.com').replace(/\/$/, '');
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.MessageContent],
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildExpressions, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.MessageContent],
   partials: [Partials.Channel, Partials.Message, Partials.GuildMember]
 });
 const clean = (v, n=1000) => String(v ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0,n);
@@ -309,9 +309,11 @@ const DC_TICKET_CATEGORIES = [
   ['dc_notifications','Notifications / Pings'],['dc_profile','Profile / Nickname Help'],['dc_media','Media / Emoji Help'],['dc_server','Server Setup Issue'],['dc_other','Other Discord Issue']
 ];
 
+let customEmojiPool=[];
 function solaceCustomEmoji(keywords=[],slot=0,fallback='🎫') {
   const guild=client.guilds.cache.get(guildId);
-  const emojis=guild?[...guild.emojis.cache.values()]:[];
+  const local=guild?[...guild.emojis.cache.values()]:[];
+  const emojis=local.length?local:customEmojiPool;
   if(!emojis.length) return fallback;
   const terms=(Array.isArray(keywords)?keywords:[keywords]).map(x=>String(x).toLowerCase());
   const match=emojis.find(e=>terms.some(term=>term&&e.name.toLowerCase().includes(term)));
@@ -1090,8 +1092,20 @@ installAdvancedFeatures(client,supabase,guildId,env.DISCORD_BOT_TOKEN,logError);
 
 client.once('clientReady',async()=>{
   console.log(`[SolaceCore Discord] Online as ${client.user.tag}`);
-  const emojiGuild=client.guilds.cache.get(guildId);
-  if(emojiGuild) { await emojiGuild.emojis.fetch().catch(e=>logError('custom emoji cache refresh',e)); console.log(`[SolaceCore Discord] Loaded ${emojiGuild.emojis.cache.size} custom server emojis.`); }
+  const emojiGuild=await client.guilds.fetch({guild:guildId,force:true}).catch(e=>{logError('target guild fetch for custom emojis',e);return null;});
+  if(emojiGuild) {
+    const fetched=await emojiGuild.emojis.fetch({force:true}).catch(e=>{logError('target guild custom emoji fetch',e);return null;});
+    customEmojiPool=fetched?[...fetched.values()]:[...emojiGuild.emojis.cache.values()];
+    console.log(`[SolaceCore Discord] Custom emoji source: ${emojiGuild.name} (${emojiGuild.id}); fetched ${customEmojiPool.length} emoji(s).`);
+    if(!customEmojiPool.length) {
+      for(const other of client.guilds.cache.values()) {
+        if(other.id===emojiGuild.id) continue;
+        const remote=await other.emojis.fetch({force:true}).catch(()=>null);
+        if(remote?.size) customEmojiPool.push(...remote.values());
+      }
+      if(customEmojiPool.length) console.log(`[SolaceCore Discord] Found ${customEmojiPool.length} fallback emoji(s) in another bot server; target server has none.`);
+    }
+  } else console.error('[SolaceCore Discord] Could not resolve the configured Discord guild for custom emojis.');
   await syncBotHeartbeat().catch(e=>logError('heartbeat',e));
   setInterval(()=>syncBotHeartbeat().catch(e=>logError('heartbeat',e)),30000);
   try { const rest=new REST({version:'10'}).setToken(env.DISCORD_BOT_TOKEN); await rest.put(Routes.applicationGuildCommands(client.user.id,guildId),{body:commands}); console.log('[SolaceCore Discord] Guild slash commands registered.'); }
