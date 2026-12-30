@@ -48,6 +48,36 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
         const merged=[...(current||[]).filter(x=>!advancedNames.has(x.name)),...commands];
         await rest.put(route,{body:merged});
         console.log('[SolaceCore Advanced] Advanced commands registered without replacing existing commands.');
+        // Keep one persistent public partner application panel in the configured channel.
+        try {
+          const partnerPanelChannelId='1587778115990458440';
+          const channel=await client.channels.fetch(partnerPanelChannelId).catch(()=>null);
+          if(!channel||!channel.isTextBased()) throw new Error('Configured public partner panel channel is missing or is not a text channel.');
+          const panel=card('SolaceCore Partner Programme',`**Grow together. Build stronger communities.**
+Want your Discord community to become an official SolaceCore partner? Submit an application for our team to review.
+
+**What to include**
+• Your server name
+• A valid Discord invite link
+• A short description of your community
+
+**What happens next?**
+1. Click **How to apply** below.
+2. Complete the application form.
+3. Our staff team reviews your details.
+4. If approved, your server may be featured in our partner announcements and directory.
+
+**Please note:** Partnerships are reviewed periodically and approval is not guaranteed. Keep your invite active and follow Discord's community guidelines.`);
+          panel.setFooter({text:'SolaceCore • solacecore-partner-panel-v1'});
+          const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sc_partner_apply_info').setLabel('How to apply').setStyle(ButtonStyle.Primary));
+          const recent=await channel.messages.fetch({limit:50});
+          const matches=[...recent.values()].filter(m=>m.author.id===client.user.id&&m.embeds.some(e=>e.footer?.text?.includes('solacecore-partner-panel-v1')));
+          const existing=matches.shift();
+          if(existing) await existing.edit({embeds:[panel],components:[row],allowedMentions:{parse:[]}});
+          else await channel.send({embeds:[panel],components:[row],allowedMentions:{parse:[]}});
+          for(const duplicate of matches) await duplicate.delete().catch(()=>{});
+          console.log('[SolaceCore Advanced] Public partner application panel synced; one persistent panel is active.');
+        } catch(e) { logError('partner application panel sync',e); }
       } catch(e){logError('advanced command registration',e);}
     };
     const timer=setTimeout(register,15000);timer.unref?.();
