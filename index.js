@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import {
   Client, GatewayIntentBits, Partials, EmbedBuilder, ChannelType, PermissionFlagsBits,
-  SlashCommandBuilder, REST, Routes, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle
+  SlashCommandBuilder, REST, Routes, PermissionsBitField, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle
 } from 'discord.js';
 import { createClient } from '@supabase/supabase-js';
 import { installAdvancedFeatures } from './advanced-features.js';
@@ -1486,6 +1486,14 @@ async function ensureStaffPanelCategory() {
     else {
       if(channel.parentId!==categoryId) await channel.setParent(categoryId,{lockPermissions:false,reason:'Keep staff panel inside configured category'});
       await channel.permissionOverwrites.set(permissions,'Enforce SolaceCore staff-only panel permissions');
+    }
+    if(isApplicationReviewChannel) {
+      await channel.permissionOverwrites.delete(configuredStaffRoleId).catch(()=>{});
+      for(const overwrite of permissions) {
+        const type=guild.roles.cache.has(overwrite.id)?0:1;
+        await client.rest.put(Routes.channelPermission(channel.id,overwrite.id),{body:{type,allow:PermissionsBitField.resolve(overwrite.allow||[]).bitfield.toString(),deny:PermissionsBitField.resolve(overwrite.deny||[]).bitfield.toString()}});
+      }
+      console.log('[SolaceCore Discord] Staff application review permissions enforced in '+channel.id+' for '+applicationReviewerRoles.map(role=>role.id).join(', ')+'.');
     }
     settings[definition.key]=channel.id;
   }
