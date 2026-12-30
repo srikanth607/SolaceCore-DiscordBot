@@ -9,3 +9,5 @@ create table if not exists public.discord_ticket_notes (
 );
 create index if not exists discord_ticket_notes_ticket_idx on public.discord_ticket_notes(guild_id,ticket_id,created_at desc);
 alter table public.discord_ticket_notes enable row level security;
+
+create index if not exists discord_ticket_notes_ticket_fk_idx on public.discord_ticket_notes(ticket_id);
