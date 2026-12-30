@@ -76,7 +76,7 @@ const commands = [
 ].map(c=>{
   const normalizeRequiredOptions=options=>{
     if(!Array.isArray(options)) return;
-    options.sort((a,b)=>Number(Boolean(b.required))-Number(Boolean(a.required)));
+    options.sort((a,b)=>Number(Boolean(b.data?.required))-Number(Boolean(a.data?.required)));
     for(const option of options) normalizeRequiredOptions(option.options);
   };
   normalizeRequiredOptions(c.options);
