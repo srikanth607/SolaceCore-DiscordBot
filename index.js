@@ -525,36 +525,72 @@ async function canManageTicket(i) {
 }
 
 async function handleInteraction(i) {
+  if(i.isButton()&&i.customId==='sc_staff_apply_guidelines') {
+    return i.reply({ephemeral:true,embeds:[embed('Staff Application Guidelines',
+      '**Before applying**\\n• Be respectful, honest and patient.\\n• Give detailed, genuine answers.\\n• Previous staff experience is helpful, not required.\\n• Never share passwords or private account details.\\n\\n**What we look for**\\nGood judgement, calm communication, fairness, reliability, teamwork and willingness to ask senior staff for help.\\n\\n**Review process**\\nYour application goes to the private staff review channel. Shortlisted applicants may be invited to an interview. Applying does not guarantee a position.',0x263b57)]});
+  }
   if(i.isButton()&&i.customId==='sc_staff_apply_open') {
     const modal=new ModalBuilder().setCustomId('sc_staff_apply_modal').setTitle('SolaceCore Staff Application');
     const fields=[
-      ['staff_mc','Minecraft username','Your in-game username',TextInputStyle.Short,16],
-      ['staff_role','Role applying for','e.g. Helper, Moderator, Support',TextInputStyle.Short,80],
-      ['staff_availability','Availability','Days, usual hours and timezone',TextInputStyle.Short,200],
-      ['staff_experience','Experience','Any moderation, support or community experience? If none, say so.',TextInputStyle.Paragraph,900],
-      ['staff_scenario','Scenario response','A member is upset and breaking chat rules. How would you handle it fairly?',TextInputStyle.Paragraph,900]
+      ['staff_mc','Minecraft username','Your exact in-game username',TextInputStyle.Short,16,3],
+      ['staff_role','Preferred staff role','e.g. Helper, Support, Moderator',TextInputStyle.Short,80,2],
+      ['staff_availability','Availability & timezone','Days, typical hours and timezone (e.g. IST)',TextInputStyle.Short,200,10],
+      ['staff_experience','Motivation, strengths & experience','Why SolaceCore? What strengths would you bring? Include relevant experience, or say if you are new.',TextInputStyle.Paragraph,900,60],
+      ['staff_scenario','Moderation scenario','A friend breaks a rule and argues when corrected. What steps would you take, how would you stay fair, and when would you ask a senior staff member for help?',TextInputStyle.Paragraph,900,80]
     ];
-    modal.addComponents(...fields.map(([id,label,placeholder,style,max])=>new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId(id).setLabel(label).setPlaceholder(placeholder).setStyle(style).setMaxLength(max).setRequired(true))));
+    modal.addComponents(...fields.map(([id,label,placeholder,style,max,min])=>new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId(id).setLabel(label).setPlaceholder(placeholder).setStyle(style).setMinLength(min).setMaxLength(max).setRequired(true))));
     return i.showModal(modal);
+  }
+  if(i.isButton()&&i.customId.startsWith('sc_staff_review_')) {
+    const parts=i.customId.split('_'), applicationId=parts[3], nextStatus=parts[4];
+    const allowedStatuses=['REVIEWING','INTERVIEW','ON_HOLD','APPROVED','DECLINED'];
+    if(!allowedStatuses.includes(nextStatus)) return i.reply({content:'That review action is not valid.',ephemeral:true});
+    const settings=await getSettings(i.guildId);
+    const isStaff=i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)||i.memberPermissions?.has(PermissionFlagsBits.Administrator)||i.member?.roles?.cache?.has('1587750613263847445')||Object.values(settings.roles||{}).filter(Boolean).some(id=>i.member?.roles?.cache?.has(id));
+    if(!isStaff) return i.reply({content:'Only authorised staff can review applications.',ephemeral:true});
+    const {data:app,error}=await supabase.from('discord_staff_applications').update({status:nextStatus}).eq('id',applicationId).eq('guild_id',i.guildId).select('id,discord_user_id,position').maybeSingle();
+    if(error) throw error;
+    if(!app) return i.reply({content:'Application not found. It may already have been removed.',ephemeral:true});
+    const statusLabel=nextStatus.replace('_',' ');
+    await i.update({embeds:[embed('Staff application • '+statusLabel,'**Applicant:** <@'+app.discord_user_id+'>\\n**Role:** '+clean(app.position,80)+'\\n**Application ID:** '+app.id+'\\n**Review status:** **'+statusLabel+'**',nextStatus==='APPROVED'?0x2ecc71:nextStatus==='DECLINED'?0xe74c3c:0x3498db)],components:i.message.components,allowedMentions:{parse:[]}});
+    const applicant=await client.users.fetch(app.discord_user_id).catch(()=>null);
+    if(applicant) await applicant.send('Your SolaceCore staff application status has changed to **'+statusLabel+'**.').catch(()=>{});
+    return;
   }
   if(i.isModalSubmit()&&i.customId==='sc_staff_apply_modal') {
     const values={
       minecraft_username:clean(i.fields.getTextInputValue('staff_mc'),16),
       position:clean(i.fields.getTextInputValue('staff_role'),80),
       availability:clean(i.fields.getTextInputValue('staff_availability'),200),
-      experience:clean(i.fields.getTextInputValue('staff_experience'),900),
+      motivation_experience:clean(i.fields.getTextInputValue('staff_experience'),900),
       scenario:clean(i.fields.getTextInputValue('staff_scenario'),900)
     };
-    const {data:existing,error:lookupError}=await supabase.from('discord_staff_applications').select('id').eq('guild_id',i.guildId).eq('discord_user_id',i.user.id).in('status',['SUBMITTED','REVIEWING','INTERVIEW','ON_HOLD']).limit(1);
-    if(lookupError)throw lookupError;
-    if(existing?.length)return i.reply({content:'You already have an active staff application. Please wait for the team to review it.',ephemeral:true});
-    const {data:app,error}=await supabase.from('discord_staff_applications').insert({guild_id:i.guildId,discord_user_id:i.user.id,discord_tag:i.user.tag,minecraft_username:values.minecraft_username,position:values.position,answers:values}).select('id').single();
-    if(error)throw error;
+    if(!/^[A-Za-z0-9_]{3,16}$/.test(values.minecraft_username)) return i.reply({content:'Enter a valid Minecraft username (3–16 letters, numbers or underscores).',ephemeral:true});
     const settings=await getSettings(i.guildId);
     const reviewId=settings.staffApplicationsChannelId||settings.channels?.staffApplications;
     const review=reviewId?await client.channels.fetch(reviewId).catch(()=>null):null;
-    if(review?.isTextBased())await review.send({embeds:[embed('New staff application','**Applicant:** <@'+i.user.id+'>\n**Role:** '+values.position+'\n**Minecraft:** '+values.minecraft_username+'\n**Availability:** '+values.availability+'\n**Experience:** '+values.experience+'\n**Scenario:** '+values.scenario+'\n**Application ID:** '+app.id)],allowedMentions:{users:[i.user.id]}});
-    return i.reply({content:'Your staff application has been submitted privately. The team will review it in the Staff Control Centre.',ephemeral:true});
+    if(!review?.isTextBased()||typeof review.send!=='function') return i.reply({content:'Applications are temporarily unavailable because the private review channel is not configured. Please contact a server administrator.',ephemeral:true});
+    const {data:existing,error:lookupError}=await supabase.from('discord_staff_applications').select('id').eq('guild_id',i.guildId).eq('discord_user_id',i.user.id).in('status',['SUBMITTED','REVIEWING','INTERVIEW','ON_HOLD']).limit(1);
+    if(lookupError) throw lookupError;
+    if(existing?.length) return i.reply({content:'You already have an active staff application. Please wait for the team to review it.',ephemeral:true});
+    const {data:app,error}=await supabase.from('discord_staff_applications').insert({guild_id:i.guildId,discord_user_id:i.user.id,discord_tag:i.user.tag,minecraft_username:values.minecraft_username,position:values.position,answers:values,status:'SUBMITTED'}).select('id').single();
+    if(error) throw error;
+    const reviewEmbed=embed('New staff application • Submitted',
+      '**Applicant:** <@'+i.user.id+'>\\n**Discord:** '+clean(i.user.tag,80)+'\\n**Minecraft:** '+values.minecraft_username+'\\n**Preferred role:** '+values.position+'\\n**Availability:** '+values.availability+'\\n\\n**Motivation, strengths & experience**\\n'+values.motivation_experience+'\\n\\n**Moderation scenario**\\n'+values.scenario+'\\n\\n**Status:** SUBMITTED\\n**Application ID:** '+app.id,0x3498db);
+    const reviewButtons=new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('sc_staff_review_'+app.id+'_REVIEWING').setLabel('Start review').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId('sc_staff_review_'+app.id+'_INTERVIEW').setLabel('Interview').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId('sc_staff_review_'+app.id+'_ON_HOLD').setLabel('Hold').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId('sc_staff_review_'+app.id+'_APPROVED').setLabel('Approve').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId('sc_staff_review_'+app.id+'_DECLINED').setLabel('Decline').setStyle(ButtonStyle.Danger)
+    );
+    try {
+      await review.send({embeds:[reviewEmbed],components:[reviewButtons],allowedMentions:{users:[i.user.id]}});
+    } catch(sendError) {
+      await supabase.from('discord_staff_applications').delete().eq('id',app.id).eq('guild_id',i.guildId);
+      throw sendError;
+    }
+    return i.reply({content:'Your staff application has been submitted privately. You can only have one active application at a time. The staff team will review it and may contact you for an interview.',ephemeral:true});
   }
 
   if(i.isButton()&&i.customId.startsWith('solace_ticket_page_')) {
@@ -795,26 +831,42 @@ async function handleInteraction(i) {
       if(!i.memberPermissions?.has(PermissionFlagsBits.ManageGuild))return i.reply({content:'Manage Server permission is required.',ephemeral:true});
       const channel=i.options.getChannel('channel');
       const reviewChannel=i.options.getChannel('review_channel');
-      if(reviewChannel){const current=await getSettings(i.guildId);const next={...current,staffApplicationsChannelId:reviewChannel.id};const {error:saveError}=await supabase.from('discord_guild_settings').upsert({guild_id:i.guildId,settings:next,updated_by:i.user.id,updated_at:new Date().toISOString()},{onConflict:'guild_id'});if(saveError)throw saveError;}
-      const panel=embed('SolaceCore Staff Applications',`**Help build the SolaceCore community.**
+      if(reviewChannel) {
+        const current=await getSettings(i.guildId), next={...current,staffApplicationsChannelId:reviewChannel.id};
+        const {error:saveError}=await supabase.from('discord_guild_settings').upsert({guild_id:i.guildId,settings:next,updated_by:i.user.id,updated_at:new Date().toISOString()},{onConflict:'guild_id'});
+        if(saveError) throw saveError;
+      }
+      const panel=embed('SolaceCore • Staff Applications',`**Make a difference in the SolaceCore community.**
 
-We are looking for reliable, respectful and active team members. Apply using the button below.
+We are looking for helpful, fair and dependable people who want to make the community welcoming and well-managed.
 
-**Application questions**
-• Minecraft username and preferred staff role
-• Your availability and timezone
-• Previous experience (if any)
-• How you would handle a difficult moderation situation
+**Who can apply?**
+• Friendly, respectful community members
+• People who communicate calmly and follow server rules
+• Applicants willing to learn, accept feedback and work as a team
+• Previous staff experience is welcome, but not required
 
-**What happens next?**
-1. Your application is sent privately.
-2. Staff review your answers.
-3. Shortlisted applicants may be invited to an interview.
+**What the application asks**
+1. Minecraft username and preferred staff role
+2. Availability and timezone
+3. Why you want to join, your strengths and relevant experience
+4. How you would handle a difficult moderation situation fairly
 
-Please answer honestly. Experience is helpful, but maturity, fairness and communication matter most.`);
-      const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sc_staff_apply_open').setLabel('Apply for Staff').setStyle(ButtonStyle.Primary).setEmoji('🛡️'));
-      const msg=await channel.send({embeds:[panel],components:[row],allowedMentions:{parse:[]}});
-      return i.reply({content:'Staff application panel posted in '+channel+'.'+(reviewChannel?' Private application notifications will go to '+reviewChannel+'.':' Configure a private review channel by rerunning this command with review_channel.') ,ephemeral:true});
+**How selection works**
+**Submit → Staff review → Possible interview → Final decision**
+
+Applications are private. Please answer honestly and in detail. Never include passwords or private contact details. Applying does not guarantee a position.`,0x263b57).setFooter({text:'SolaceCore • Staff Applications • solacecore-staff-application-panel-v2'});
+      const rows=[new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId('sc_staff_apply_open').setLabel('Start Application').setStyle(ButtonStyle.Primary).setEmoji('🛡️'),
+        new ButtonBuilder().setCustomId('sc_staff_apply_guidelines').setLabel('Guidelines & Process').setStyle(ButtonStyle.Secondary).setEmoji('📋')
+      )];
+      const recent=await channel.messages.fetch({limit:100});
+      const matches=[...recent.values()].filter(m=>m.author.id===client.user.id&&m.embeds.some(e=>(e.footer?.text||'').includes('solacecore-staff-application-panel-v2')||e.title?.includes('Staff Applications')));
+      if(matches.length) {
+        await matches[0].edit({embeds:[panel],components:rows,allowedMentions:{parse:[]}});
+        for(const duplicate of matches.slice(1)) await duplicate.delete().catch(()=>{});
+      } else await channel.send({embeds:[panel],components:rows,allowedMentions:{parse:[]}});
+      return i.reply({content:'Staff application panel updated in '+channel+'.'+(reviewChannel?' Private reviews will go to '+reviewChannel+'.':' The existing private review-channel setting was kept.')+' The panel now includes clearer eligibility, application questions, guidelines and staff review controls.',ephemeral:true});
     }
     if(cmd==='apply') {
       const position=clean(i.options.getString('position'),80), mc=clean(i.options.getString('minecraft_username'),16), answers=clean(i.options.getString('answers'),1800);
