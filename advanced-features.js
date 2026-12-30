@@ -84,14 +84,21 @@ Want your Discord community to become an official SolaceCore partner? Submit an 
 
 **Please note:** Partnerships are reviewed periodically and approval is not guaranteed. Keep your invite active and follow Discord's community guidelines.`);
           panel.setFooter({text:'SolaceCore • solacecore-partner-panel-v1'});
-          const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sc_partner_apply_info').setLabel('How to apply').setStyle(ButtonStyle.Primary));
+          const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sc_partner_apply_info').setLabel('Apply to Partner').setStyle(ButtonStyle.Primary));
           const recent=await channel.messages.fetch({limit:50});
           const matches=[...recent.values()].filter(m=>m.author.id===client.user.id&&m.embeds.some(e=>e.footer?.text?.includes('solacecore-partner-panel-v1')));
           const existing=matches.shift();
           if(existing) await existing.edit({embeds:[panel],components:[row],allowedMentions:{parse:[]}});
           else await channel.send({embeds:[panel],components:[row],allowedMentions:{parse:[]}});
           for(const duplicate of matches) await duplicate.delete().catch(()=>{});
-          console.log('[SolaceCore Advanced] Public partner application panel synced; one persistent panel is active.');
+          const legacyChannel=await client.channels.fetch('1587778115990458440').catch(()=>null);
+          if(legacyChannel?.isTextBased()&&legacyChannel.id!==partnerPanelChannelId) {
+            const oldMessages=await legacyChannel.messages.fetch({limit:50}).catch(()=>null);
+            for(const old of oldMessages?.values?.()||[]) {
+              if(old.author.id===client.user.id&&old.embeds.some(e=>e.footer?.text?.includes('solacecore-partner-panel-v1'))) await old.delete().catch(()=>{});
+            }
+          }
+          console.log('[SolaceCore Advanced] Public partner application panel synced in '+channel.name+' ('+partnerPanelChannelId+'); old panel duplicates cleaned.');
         } catch(e) { logError('partner application panel sync',e); }
       } catch(e){logError('advanced command registration',e);}
     };
@@ -353,18 +360,31 @@ Want your Discord community to become an official SolaceCore partner? Submit an 
         const {data:p,error}=await supabase.from('discord_partners').select('*').eq('id',id).eq('guild_id',guildId).eq('status','PENDING').maybeSingle();if(error)throw error;
         if(!p)return i.reply({content:'No pending partner application found with that ID.',ephemeral:true});
         const {data:cfg,error:cfgError}=await supabase.from('discord_guild_settings').select('settings').eq('guild_id',guildId).maybeSingle();if(cfgError)throw cfgError;
-        const channelId=cfg?.settings?.partnerChannelId;
+        const channelId=cfg?.settings?.partnerChannelId||'1577664856625127434';
         const channel=channelId?await client.channels.fetch(channelId).catch(()=>null):null;
         if(approve&&!channel?.isTextBased())return i.reply({content:'Set the partner announcement channel first with /partner-channel.',ephemeral:true});
         const status=approve?'APPROVED':'REJECTED',expires=approve?new Date(Date.now()+90*86400000).toISOString():null;
         const {data:updated,error:updateError}=await supabase.from('discord_partners').update({status,reviewed_by:i.user.id,review_note:note,reviewed_at:new Date().toISOString(),expires_at:expires,announcement_channel_id:approve?channel.id:null}).eq('id',id).eq('status','PENDING').select('*').maybeSingle();if(updateError)throw updateError;
         if(!updated)return i.reply({content:'This application was already reviewed.',ephemeral:true});
         if(approve){
-          const msg=await channel.send({embeds:[card('🤝 Official SolaceCore Partner: '+safe(updated.server_name,80),safe(updated.description,500)+'\n\n**Join their community:** '+updated.invite_url+'\n**Partnership review:** <t:'+Math.floor(Date.now()/1000)+':D>')],allowedMentions:{parse:[]}});
-          await supabase.from('discord_partners').update({announcement_message_id:msg.id}).eq('id',id);
+          const feature=card('🌟 Official SolaceCore Partner: '+safe(updated.server_name,80),'This community has been accepted as an official SolaceCore partner.');
+          feature.addFields(
+            {name:'Community',value:safe(updated.server_name,80),inline:true},
+            {name:'Partnership status',value:'Official SolaceCore Partner',inline:true},
+            {name:'About',value:safe(updated.description,950),inline:false},
+            {name:'Join their community',value:safe(updated.invite_url,300),inline:false},
+            {name:'Next review',value:'<t:'+Math.floor(Date.now()/1000+90*86400)+':D>',inline:true}
+          );
+          const msg=await channel.send({embeds:[feature],allowedMentions:{parse:[]}});
+          const {error:messageSaveError}=await supabase.from('discord_partners').update({announcement_message_id:msg.id}).eq('id',id);
+          if(messageSaveError)throw messageSaveError;
         }
         const applicant=await client.users.fetch(updated.applicant_user_id).catch(()=>null);
-        if(applicant)await applicant.send('Your SolaceCore partner application for **'+safe(updated.server_name,80)+'** was '+status.toLowerCase()+'.'+(note?' Staff note: '+note:'')).catch(()=>{});
+        if(applicant)await applicant.send({embeds:[card(approve?'🎉 Partner application accepted!':'Partner application update',
+          approve?'Your community **'+safe(updated.server_name,80)+'** has been accepted as an official SolaceCore partner. The feature announcement has been published in our partner channel.':
+          'Thank you for applying to SolaceCore. After review, we are unable to accept **'+safe(updated.server_name,80)+'** as a partner at this time.',
+          approve?0x2ecc71:0xe74c3c)]}).catch(()=>{});
+        if(applicant&&note)await applicant.send('**Staff review note:** '+note).catch(()=>{});
         return i.reply({content:'Partner application '+status.toLowerCase()+(approve?'; announcement published and partnership set to renew/review in 90 days.':'.'),ephemeral:true});
       }
       if(i.commandName==='partner-list'){
