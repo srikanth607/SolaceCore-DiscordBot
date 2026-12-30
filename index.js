@@ -263,21 +263,53 @@ async function syncLeaderboardPost() {
   else await channel.send({embeds:[card],allowedMentions:{parse:[]}});
 }
 
+const MC_TICKET_CATEGORIES = [
+  ['mc_general','General Minecraft Help'],['mc_login','Cannot Join Server'],['mc_connection','Connection / Lag Issues'],['mc_account','Minecraft Account Help'],['mc_link','Link Minecraft to Discord'],
+  ['mc_rank','Player Rank Help'],['mc_rankup','Rank-up Request'],['mc_purchase','Purchase / Store Support'],['mc_payment','Payment Problem'],['mc_refund','Refund Request'],
+  ['mc_lifesteal','Lifesteal Support'],['mc_survival','Survival Support'],['mc_prison','Prison Support'],['mc_oneblock','OneBlock Support'],['mc_ffa','FFA Support'],
+  ['mc_items','Lost / Missing Items'],['mc_inventory','Inventory Issue'],['mc_economy','Money / Shards / Credits'],['mc_trade','Player Trade Issue'],['mc_clan','Clan Support'],
+  ['mc_claim','Land / Claim Support'],['mc_grief','Griefing Report'],['mc_player','Report a Player'],['mc_staff','Staff Conduct Report'],['mc_bug','Bug Report'],
+  ['mc_suggestion','Server Suggestion'],['mc_event','Minecraft Event Help'],['mc_ban','Ban / Mute Appeal'],['mc_recovery','Progress / Data Recovery'],['mc_other','Other Minecraft Issue']
+];
+const DC_TICKET_CATEGORIES = [
+  ['dc_general','General Discord Help'],['dc_verify','Verification / Access'],['dc_roles','Roles / Role Requests'],['dc_channels','Channel Access Issue'],['dc_account','Discord Account Help'],
+  ['dc_bot','Bot Not Responding'],['dc_commands','Bot Commands Help'],['dc_link','Account Linking Help'],['dc_events','Discord Event Support'],['dc_teams','Teams / Captain Voting'],
+  ['dc_brackets','Tournament Brackets'],['dc_tickets','Ticket System Issue'],['dc_voice','Voice Channel Issue'],['dc_text','Text Channel Issue'],['dc_messages','Message / Chat Issue'],
+  ['dc_moderation','Moderation Report'],['dc_appeal','Discord Punishment Appeal'],['dc_staff','Staff Conduct Report'],['dc_application','Staff Application Help'],['dc_partnership','Partnership Request'],
+  ['dc_community','Community Issue'],['dc_safety','Safety / Harassment Report'],['dc_bug','Discord Bot Bug Report'],['dc_suggestion','Discord Suggestion'],['dc_permissions','Permissions Issue'],
+  ['dc_notifications','Notifications / Pings'],['dc_profile','Profile / Nickname Help'],['dc_media','Media / Emoji Help'],['dc_server','Server Setup Issue'],['dc_other','Other Discord Issue']
+];
+
+function ticketPanelComponents(mcPage=0,dcPage=0) {
+  const makeMenu=(kind,items,page,placeholder)=>new ActionRowBuilder().addComponents(
+    new StringSelectMenuBuilder()
+      .setCustomId('solace_ticket_select_'+kind)
+      .setPlaceholder(placeholder+' • Page '+(page+1)+'/2')
+      .addOptions(items.slice(page*25,(page+1)*25).map(([value,label])=>({label,value,description:'Open a private '+(kind==='mc'?'Minecraft':'Discord')+' support ticket'})))
+  );
+  const makePager=(kind,page)=>new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('solace_ticket_page_'+kind+'_0').setLabel('Previous '+(kind==='mc'?'Minecraft':'Discord')).setStyle(ButtonStyle.Secondary).setDisabled(page===0),
+    new ButtonBuilder().setCustomId('solace_ticket_page_'+kind+'_1').setLabel('Next '+(kind==='mc'?'Minecraft':'Discord')).setStyle(ButtonStyle.Secondary).setDisabled(page===1)
+  );
+  return [makeMenu('mc',MC_TICKET_CATEGORIES,mcPage,'⛏️ Minecraft Tickets'),makeMenu('dc',DC_TICKET_CATEGORIES,dcPage,'💬 Discord Tickets'),makePager('mc',mcPage),makePager('dc',dcPage)];
+}
+
 async function ensureTicketPanel() {
   const channel=await client.channels.fetch(TICKET_PANEL_CHANNEL_ID).catch(()=>null);
   if(!channel?.isTextBased()||!channel.messages) throw new Error('Configured ticket panel channel is unavailable or not text-based.');
   const recent=await channel.messages.fetch({limit:50}).catch(()=>null);
-  const exists=recent?.some(message=>message.author.id===client.user.id&&message.components.some(row=>row.components.some(component=>component.customId==='solace_ticket_open')));
-  if(exists) return;
-  const panel=embed('🎫 SolaceCore Support','Need help? Press **Open a Ticket** below. A private channel will be created for you and the support team.\n\nPlease include the relevant details and never share passwords or private credentials.');
-  await channel.send({
-    embeds:[panel],
-    components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('solace_ticket_open').setLabel('Open a Ticket').setEmoji('🎫').setStyle(ButtonStyle.Primary))],
-    allowedMentions:{parse:[]}
-  });
+  const existing=recent?.find(message=>message.author.id===client.user.id&&(
+    message.embeds.some(item=>item.footer?.text==='SolaceCore • ticket-panel-v2')||
+    message.components.some(row=>row.components.some(component=>component.customId==='solace_ticket_open'))
+  ));
+  const panel=embed('🎫 SolaceCore Support Centre','Choose a category from the **Minecraft** or **Discord** dropdown. Each dropdown has 30 support options across two pages. A private ticket is created for you and the support team.\n\nNever share passwords, login codes, or private credentials.')
+    .setFooter({text:'SolaceCore • ticket-panel-v2'});
+  const payload={embeds:[panel],components:ticketPanelComponents(),allowedMentions:{parse:[]}};
+  if(existing) await existing.edit(payload);
+  else await channel.send(payload);
 }
 
-async function createTicket(interaction, topic) {
+async function createTicket(interaction, topic, category='general') {
   const s=await getSettings(); const parent=s.ticketCategoryId;
   const existing=await supabase.from('discord_tickets').select('channel_id').eq('guild_id',interaction.guildId).eq('opener_user_id',interaction.user.id).eq('status','OPEN').maybeSingle();
   if(existing.data?.channel_id) return interaction.reply({content:`You already have an open ticket: <#${existing.data.channel_id}>`,ephemeral:true});
@@ -290,7 +322,7 @@ async function createTicket(interaction, topic) {
       ...['Solace Staff','Solace Moderator','Solace Admin'].filter(n=>s.roles?.[n]).map(n=>({id:s.roles[n],allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]}))
     ]
   });
-  const {error}=await supabase.from('discord_tickets').insert({guild_id:interaction.guildId,channel_id:channel.id,opener_user_id:interaction.user.id,opener_tag:interaction.user.tag,category:'general'});
+  const {error}=await supabase.from('discord_tickets').insert({guild_id:interaction.guildId,channel_id:channel.id,opener_user_id:interaction.user.id,opener_tag:interaction.user.tag,category});
   if(error) throw error;
   await channel.send({content:'<@!'+interaction.user.id+'>',embeds:[embed('Support ticket','**Topic:** '+clean(topic,1500)+'\nA staff member will assist you. Do not share passwords or private account credentials.')],components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('solace_ticket_close').setLabel('Close Ticket').setStyle(ButtonStyle.Danger))],allowedMentions:{users:[interaction.user.id]}});
   return interaction.reply({content:`Your private ticket is ready: ${channel}`,ephemeral:true});
@@ -310,7 +342,23 @@ async function syncTeamChannelAccess(guild,team,userId,allow) {
 }
 
 async function handleInteraction(i) {
-  if(i.isButton()&&i.customId==='solace_ticket_open') return createTicket(i,'General support');
+  if(i.isButton()&&i.customId.startsWith('solace_ticket_page_')) {
+    const parts=i.customId.split('_');
+    const kind=parts[3],page=Number(parts[4]);
+    const mcPage=kind==='mc'?page:0,dcPage=kind==='dc'?page:0;
+    return i.update({components:ticketPanelComponents(mcPage,dcPage)});
+  }
+  if(i.isStringSelectMenu()&&i.customId==='solace_ticket_select_mc') {
+    const item=MC_TICKET_CATEGORIES.find(([value])=>value===i.values[0]);
+    if(!item) return i.reply({content:'That ticket category is unavailable. Please reopen the panel.',ephemeral:true});
+    return createTicket(i,item[1],item[0]);
+  }
+  if(i.isStringSelectMenu()&&i.customId==='solace_ticket_select_dc') {
+    const item=DC_TICKET_CATEGORIES.find(([value])=>value===i.values[0]);
+    if(!item) return i.reply({content:'That ticket category is unavailable. Please reopen the panel.',ephemeral:true});
+    return createTicket(i,item[1],item[0]);
+  }
+  if(i.isButton()&&i.customId==='solace_ticket_open') return createTicket(i,'General support','general');
   if(i.isButton()&&i.customId==='solace_ticket_close') {
     const {data:ticket,error}=await supabase.from('discord_tickets').select('*').eq('channel_id',i.channelId).eq('status','OPEN').maybeSingle();
     if(error) throw error;
