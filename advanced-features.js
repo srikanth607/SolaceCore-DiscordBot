@@ -25,7 +25,8 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
     new SlashCommandBuilder().setName('staff-performance').setDescription('View recent ticket workload by assigned staff member'),
     new SlashCommandBuilder().setName('ticket-report').setDescription('View support ticket workload and response overview'),
     new SlashCommandBuilder().setName('giveaway-create').setDescription('Create a community giveaway').addStringOption(o=>o.setName('prize').setDescription('What members can win').setMaxLength(180).setRequired(true)).addIntegerOption(o=>o.setName('hours').setDescription('Duration in hours (1–168)').setMinValue(1).setMaxValue(168).setRequired(true)).addIntegerOption(o=>o.setName('winners').setDescription('Number of winners (1–10)').setMinValue(1).setMaxValue(10).setRequired(false)),
-    new SlashCommandBuilder().setName('giveaway-end').setDescription('End a giveaway early').addStringOption(o=>o.setName('giveaway_id').setDescription('Giveaway ID shown in the giveaway post').setRequired(true)),\n    new SlashCommandBuilder().setName('giveaway-winner').setDescription('Select a challenge winner from valid entries').addStringOption(o=>o.setName('giveaway_id').setDescription('Giveaway ID').setRequired(true)).addUserOption(o=>o.setName('member').setDescription('Winner (must have entered)').setRequired(true)),
+    new SlashCommandBuilder().setName('giveaway-end').setDescription('End a giveaway early').addStringOption(o=>o.setName('giveaway_id').setDescription('Giveaway ID shown in the giveaway post').setRequired(true)),
+    new SlashCommandBuilder().setName('giveaway-winner').setDescription('Select a challenge winner from valid entries').addStringOption(o=>o.setName('giveaway_id').setDescription('Giveaway ID').setRequired(true)).addUserOption(o=>o.setName('member').setDescription('Winner (must have entered)').setRequired(true)),
     new SlashCommandBuilder().setName('community-welcome').setDescription('Configure welcome and farewell messages').addChannelOption(o=>o.setName('channel').setDescription('Welcome/farewell channel').addChannelTypes(ChannelType.GuildText).setRequired(true)).addStringOption(o=>o.setName('welcome').setDescription('Welcome message; use {user}, {server}, {count}').setMaxLength(800).setRequired(true)).addStringOption(o=>o.setName('farewell').setDescription('Farewell message; use {user}, {server}, {count}').setMaxLength(800).setRequired(true))
   ].map(x=>x.toJSON());
 
@@ -105,7 +106,8 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
       if(updateError)throw updateError;
     }
   }
-  const pollTimer=setInterval(()=>finishPolls().catch(e=>logError('poll scheduler',e)),30000);pollTimer.unref?.();\n  const giveawayTimer=setInterval(()=>finishGiveaways().catch(e=>logError('giveaway scheduler',e)),30000);giveawayTimer.unref?.();
+  const pollTimer=setInterval(()=>finishPolls().catch(e=>logError('poll scheduler',e)),30000);pollTimer.unref?.();
+  const giveawayTimer=setInterval(()=>finishGiveaways().catch(e=>logError('giveaway scheduler',e)),30000);giveawayTimer.unref?.();
   const ticketReminderTimer=setInterval(()=>remindInactiveTickets().catch(e=>logError('ticket inactivity reminders',e)),15*60*1000);ticketReminderTimer.unref?.();
 
   async function handle(i){
