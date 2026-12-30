@@ -198,6 +198,9 @@ async function decideModerationCase(interaction, caseId, approve, note='') {
   if(readError) throw readError;
   if(!caseRow||caseRow.status!=='PENDING') return interaction.reply({content:'This case is not pending. It may already have been decided.',ephemeral:true});
   if(caseRow.requested_by===interaction.user.id) return interaction.reply({content:'A moderator cannot approve or deny their own request. Another authorised reviewer must decide it.',ephemeral:true});
+  const {data:claimed,error:claimError}=await supabase.from('discord_moderation_cases').update({status:'PROCESSING',reviewed_by:interaction.user.id,reviewed_by_tag:interaction.user.tag,updated_at:new Date().toISOString()}).eq('id',caseId).eq('guild_id',interaction.guildId).eq('status','PENDING').select('id').maybeSingle();
+  if(claimError) throw claimError;
+  if(!claimed) return interaction.reply({content:'Another reviewer has already started deciding this case. No duplicate action was applied.',ephemeral:true});
   await interaction.deferUpdate();
   let finalStatus=approve?'APPROVED':'DENIED',failure='';
   const target=await interaction.client.users.fetch(caseRow.target_user_id).catch(()=>null);
@@ -230,12 +233,12 @@ async function decideModerationCase(interaction, caseId, approve, note='') {
   if(updateError) throw updateError;
   if(!updated) return interaction.followUp({content:'Another reviewer changed this case first. No duplicate decision was recorded.',ephemeral:true});
   if(finalStatus==='APPROVED') {
-    const {error:logError}=await supabase.from('discord_moderation_logs').insert({
+    const {error:moderationLogError}=await supabase.from('discord_moderation_logs').insert({
       guild_id:interaction.guildId,target_user_id:caseRow.target_user_id,target_tag:caseRow.target_tag,
       moderator_user_id:caseRow.requested_by,moderator_tag:caseRow.requested_by_tag,
       action:caseRow.action,reason:caseRow.reason,duration_seconds:caseRow.duration_seconds
     });
-    if(logError) logError('moderation log insert',logError);
+    if(moderationLogError) logError('moderation log insert',moderationLogError);
   }
   const statusText=finalStatus==='APPROVED'?'APPROVED — action applied':finalStatus==='DENIED'?'DENIED — no action applied':'FAILED — action not applied';
   const updatedEmbed=embed('SolaceCore • Moderation Case • '+finalStatus,
