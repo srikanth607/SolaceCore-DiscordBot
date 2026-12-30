@@ -602,20 +602,80 @@ const STAFF_APPLICATION_QUESTIONS = [
   {key:'final_note',label:'Anything else?',title:'Final note',prompt:'Is there anything else you want the management team to know about your application?',placeholder:'Optional context about your application',max:1000}
 ];
 
-async function sendStaffApplicationQuestion(channel,applicationId,index) {
-  const q=STAFF_APPLICATION_QUESTIONS[index];
-  if(!q) return;
-  const row=new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId('sc_staff_answer_'+applicationId+'_'+index).setLabel('Answer this question').setEmoji('✍️').setStyle(ButtonStyle.Primary)
-  );
-  await channel.send({embeds:[embed('Staff Application • Question '+(index+1)+'/'+STAFF_APPLICATION_QUESTIONS.length,q.prompt+'\\n\\n**Your answer is private to you and the authorised staff team.** Select the button below to reply. You will receive the next question after your answer is saved.',0x263b57)],components:[row],allowedMentions:{parse:[]}});
+const STAFF_APPLICATION_CATEGORIES = [
+  {label:'Discord Staff',value:'Discord Staff',description:'Moderation, administration and community management',emoji:'🛡️'},
+  {label:'Minecraft Staff',value:'Minecraft Staff',description:'In-game support, gameplay moderation and server help',emoji:'⛏️'},
+  {label:'Developer',value:'Developer',description:'Plugins, bots, websites and technical development',emoji:'💻'},
+  {label:'Builder',value:'Builder',description:'World building, maps, spawns and structures',emoji:'🏗️'},
+  {label:'Designer',value:'Designer',description:'Graphics, branding, UI and visual design',emoji:'🎨'},
+  {label:'Media & Content',value:'Media & Content',description:'Videos, clips, social posts and community content',emoji:'🎬'},
+  {label:'Event Team',value:'Event Team',description:'Planning, hosting and managing community events',emoji:'🎉'},
+  {label:'Support Team',value:'Support Team',description:'Member assistance, tickets and troubleshooting',emoji:'🎧'},
+  {label:'Community & Partnerships',value:'Community & Partnerships',description:'Partnerships, outreach and community relations',emoji:'🤝'},
+  {label:'Other',value:'Other',description:'A different skill or contribution to SolaceCore',emoji:'✨'}
+];
+
+const STAFF_APPLICATION_EXTRA_QUESTIONS = {
+  'Discord Staff': [
+    {key:'staff_judgement',label:'Moderation judgement',title:'Moderation judgement',prompt:'How would you make a fair moderation decision when two people give different accounts of the same incident?',placeholder:'Explain how you would check context and apply rules consistently',max:1000}
+  ],
+  'Minecraft Staff': [
+    {key:'mc_experience',label:'Minecraft experience',title:'Minecraft experience',prompt:'Which SolaceCore game modes do you know best, and what common player issues could you help with?',placeholder:'Describe your game knowledge and relevant experience',max:1000},
+    {key:'mc_scenario',label:'In-game scenario',title:'In-game scenario',prompt:'A player reports suspected cheating but you did not witness it. How would you gather information and handle the report fairly?',placeholder:'Describe the checks you would make and when you would escalate',max:1000}
+  ],
+  'Developer': [
+    {key:'dev_skills',label:'Technical skills',title:'Technical skills',prompt:'Which programming languages, frameworks or development tools do you know, and how would you rate your experience with each?',placeholder:'List tools and describe what you have built',max:1200},
+    {key:'dev_work',label:'Projects or portfolio',title:'Projects and portfolio',prompt:'Describe a project you have built or contributed to. What did you personally work on? You may share public project links, but never share passwords or private keys.',placeholder:'Project details, your contribution and optional public links',max:1200},
+    {key:'dev_debug',label:'Problem solving',title:'Debugging and problem solving',prompt:'A feature you built suddenly stops working after an update. How would you investigate, test and communicate the fix?',placeholder:'Walk us through your debugging process',max:1000}
+  ],
+  'Builder': [
+    {key:'build_style',label:'Building experience',title:'Building experience',prompt:'What styles of builds are you comfortable creating, and which building tools do you use?',placeholder:'Describe your style and tools',max:1000},
+    {key:'build_portfolio',label:'Build portfolio',title:'Build portfolio',prompt:'Describe or share examples of builds you have made. Explain what you personally created.',placeholder:'Public screenshots or portfolio links are welcome',max:1200},
+    {key:'build_feedback',label:'Working from a brief',title:'Working from a brief',prompt:'How would you handle a build request with a fixed theme, size and deadline when your first design does not match the brief?',placeholder:'Explain how you would revise and communicate',max:1000}
+  ],
+  'Designer': [
+    {key:'design_tools',label:'Design tools',title:'Design tools and skills',prompt:'Which design tools do you use, and what types of graphics or interfaces can you create?',placeholder:'Describe tools and experience',max:1000},
+    {key:'design_portfolio',label:'Design portfolio',title:'Design portfolio',prompt:'Share public examples of your design work and explain which parts you created.',placeholder:'Public portfolio links are optional',max:1200},
+    {key:'design_feedback',label:'Design feedback',title:'Responding to feedback',prompt:'How do you handle feedback when a design needs several revisions or a different direction?',placeholder:'Explain your revision process',max:1000}
+  ],
+  'Media & Content': [
+    {key:'media_tools',label:'Content tools',title:'Content creation tools',prompt:'Which tools do you use for video, audio, streaming or social content?',placeholder:'List tools and experience',max:1000},
+    {key:'media_examples',label:'Content examples',title:'Content examples',prompt:'Describe or share public examples of content you have created and your role in making it.',placeholder:'Optional public links',max:1200},
+    {key:'media_plan',label:'Content planning',title:'Content planning',prompt:'How would you plan a piece of content that represents SolaceCore accurately and respectfully?',placeholder:'Describe your planning and review steps',max:1000}
+  ],
+  'Event Team': [
+    {key:'event_ideas',label:'Event ideas',title:'Event ideas',prompt:'Suggest one event for SolaceCore. Explain its rules, how members would join and how you would keep it fair.',placeholder:'Give a practical event idea',max:1200},
+    {key:'event_management',label:'Event management',title:'Managing an event',prompt:'What would you do if an event is delayed, a host becomes unavailable or players disagree about the result?',placeholder:'Describe communication and backup plans',max:1000}
+  ],
+  'Support Team': [
+    {key:'support_process',label:'Support process',title:'Support process',prompt:'A member asks for help with an issue you do not understand. How would you investigate it and keep the member updated?',placeholder:'Describe your support steps',max:1000},
+    {key:'support_example',label:'Support example',title:'Support example',prompt:'Give an example of how you would explain a technical or game-related solution to a new player in simple language.',placeholder:'Write a short example reply',max:1000}
+  ],
+  'Community & Partnerships': [
+    {key:'partner_outreach',label:'Partnership outreach',title:'Partnership outreach',prompt:'How would you decide whether another community is a suitable partner for SolaceCore?',placeholder:'Explain your checks and communication',max:1000},
+    {key:'partner_conflict',label:'Partnership issue',title:'Handling partnership issues',prompt:'A partner community does something that concerns our members. How would you raise the issue professionally and escalate it if needed?',placeholder:'Describe your approach',max:1000}
+  ],
+  'Other': [
+    {key:'other_contribution',label:'Your contribution',title:'Your proposed contribution',prompt:'What specific skill or role would you like to contribute, and what would you need to get started?',placeholder:'Describe your idea and relevant experience',max:1200}
+  ]
+};
+
+function getStaffApplicationQuestions(applicationType) {
+  return [...STAFF_APPLICATION_QUESTIONS,...(STAFF_APPLICATION_EXTRA_QUESTIONS[applicationType]||STAFF_APPLICATION_EXTRA_QUESTIONS.Other)];
 }
 
-function staffApplicationReviewEmbeds(app,answers) {
-  const embeds=[embed('New staff application • Submitted','**Applicant:** <@'+app.discord_user_id+'>\\n**Discord:** '+clean(app.discord_tag,80)+'\\n**Minecraft:** '+clean(answers.minecraft_username,16)+'\\n**Preferred role:** '+clean(answers.preferred_role,80)+'\\n**Status:** SUBMITTED\\n**Application ID:** '+app.id,0x3498db)];
-  for(let start=0;start<STAFF_APPLICATION_QUESTIONS.length;start+=5) {
-    const part=STAFF_APPLICATION_QUESTIONS.slice(start,start+5);
-    const e=embed('Application answers • '+(start+1)+'–'+Math.min(start+5,STAFF_APPLICATION_QUESTIONS.length),'Answers submitted by <@'+app.discord_user_id+'>.',0x263b57);
+async function sendStaffApplicationDM(user,applicationId,applicationType,index) {
+  const questions=getStaffApplicationQuestions(applicationType),q=questions[index];
+  if(!q) return;
+  await user.send({embeds:[embed('SolaceCore • '+applicationType+' application • Question '+(index+1)+'/'+questions.length,q.prompt+'\\n\\n**Reply directly to this DM with your answer.** Your answer is saved privately and the next question will be sent automatically. Do not send passwords, login codes or private account details.',0x263b57)]});
+}
+
+function staffApplicationReviewEmbeds(app,answers,applicationType='Discord Staff') {
+  const questions=getStaffApplicationQuestions(applicationType);
+  const embeds=[embed('New staff application • Submitted','**Applicant:** <@'+app.discord_user_id+'>\\n**Discord:** '+clean(app.discord_tag,80)+'\\n**Application category:** '+clean(applicationType,80)+'\\n**Minecraft:** '+clean(answers.minecraft_username,16)+'\\n**Preferred role:** '+clean(answers.preferred_role,80)+'\\n**Status:** SUBMITTED\\n**Application ID:** '+app.id,0x3498db)];
+  for(let start=0;start<questions.length;start+=5) {
+    const part=questions.slice(start,start+5);
+    const e=embed('Application answers • '+(start+1)+'–'+Math.min(start+5,questions.length),'Answers submitted by <@'+app.discord_user_id+'>.',0x263b57);
     e.addFields(part.map(q=>({name:q.title,value:clean(answers[q.key]||'No answer',950)||'No answer',inline:false})));
     embeds.push(e);
   }
@@ -641,122 +701,86 @@ Your application opens a private application ticket. The bot asks one question a
 Your completed application goes to the private staff review channel. Shortlisted applicants may be invited to an interview. Applying does not guarantee a position.`,0x263b57)]});
   }
   if(i.isButton()&&i.customId==='sc_staff_apply_open') {
+    const menu=new StringSelectMenuBuilder().setCustomId('sc_staff_category_select').setPlaceholder('Choose the team you want to apply for').addOptions(
+      STAFF_APPLICATION_CATEGORIES.map(c=>({label:c.label,value:c.value,description:c.description,emoji:c.emoji}))
+    );
+    return i.reply({ephemeral:true,content:'**Which SolaceCore team would you like to apply for?** Choose the category that best matches what you want to contribute.',components:[new ActionRowBuilder().addComponents(menu)]});
+  }
+  if(i.isStringSelectMenu()&&i.customId==='sc_staff_category_select') {
     await i.deferReply({ephemeral:true});
-    const settings=await getSettings(i.guildId);
-    const reviewId=settings.staffApplicationsChannelId||settings.channels?.staffApplications;
-    const review=reviewId?await client.channels.fetch(reviewId).catch(()=>null):null;
-    if(!review?.isTextBased()||typeof review.send!=='function') return i.editReply({content:'Applications are temporarily unavailable because the private review channel is not configured. Please contact a server administrator.',ephemeral:true});
-    const {data:existing,error:lookupError}=await supabase.from('discord_staff_applications').select('id,application_channel_id,status').eq('guild_id',i.guildId).eq('discord_user_id',i.user.id).in('status',['DRAFT','SUBMITTED','REVIEWING','INTERVIEW','ON_HOLD']).limit(1);
+    const applicationType=i.values[0];
+    if(!STAFF_APPLICATION_CATEGORIES.some(c=>c.value===applicationType)) return i.editReply({content:'Please choose a valid application category.'});
+    const {data:existing,error:lookupError}=await supabase.from('discord_staff_applications').select('id,application_channel_id,status,application_type').eq('guild_id',i.guildId).eq('discord_user_id',i.user.id).in('status',['DRAFT','SUBMITTED','REVIEWING','INTERVIEW','ON_HOLD']).limit(1);
     if(lookupError) throw lookupError;
     if(existing?.length) {
       const active=existing[0];
-      if(active.application_channel_id) return i.editReply({content:'You already have an active application: <#'+active.application_channel_id+'>. Continue there.'});
-      if(active.status==='SUBMITTED') return i.editReply({content:'Your earlier application has been routed to the private staff review queue. You do not need to apply again.'});
-      return i.editReply({content:'Your application is already being recovered for the staff team. Please wait a moment and contact management if no private ticket appears.'});
+      if(active.application_channel_id) return i.editReply({content:'You already have an active application/interview ticket: <#'+active.application_channel_id+'>.'});
+      if(active.status==='DRAFT') return i.editReply({content:'You already have an application in progress. Check your DMs from SolaceCore and reply to the latest question.'});
+      return i.editReply({content:'You already have an active **'+clean(active.application_type||'staff',80)+'** application. Its current status is **'+active.status.replace('_',' ')+'**. You do not need to apply again.'});
     }
-    const reviewerRoles=STAFF_APPLICATION_REVIEWER_ROLE_IDS.map(id=>i.guild.roles.cache.get(id)).filter(Boolean);
-    const parent=await i.guild.channels.fetch('1587774018662961224').catch(()=>null);
-    if(!reviewerRoles.length||!parent||parent.type!==ChannelType.GuildCategory) return i.editReply({content:'The private application category or designated reviewer roles are unavailable. Please contact management.',ephemeral:true});
-    const {data:app,error}=await supabase.from('discord_staff_applications').insert({guild_id:i.guildId,discord_user_id:i.user.id,discord_tag:i.user.tag,minecraft_username:null,position:'Pending',answers:{},status:'DRAFT',current_question:0}).select('id').single();
-    if(error) throw error;
-    let channel=null;
-    try {
-      const safeName=i.user.username.toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,18)||'applicant';
-      channel=await i.guild.channels.create({
-        name:'staff-app-'+safeName,
-        type:ChannelType.GuildText,
-        parent:parent.id,
-        topic:'Private SolaceCore staff application • '+app.id,
-        permissionOverwrites:[
-          {id:i.guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},
-          {id:i.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.AttachFiles]},
-          ...reviewerRoles.map(role=>({id:role.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.EmbedLinks]}))
-        ],
-        reason:'Create private step-by-step SolaceCore staff application'
-      });
-      const {error:updateError}=await supabase.from('discord_staff_applications').update({application_channel_id:channel.id}).eq('id',app.id).eq('guild_id',i.guildId);
-      if(updateError) throw updateError;
-      await channel.send({content:i.user.toString(),embeds:[embed('Welcome to your staff application','This is your **private application ticket**. The bot will ask '+STAFF_APPLICATION_QUESTIONS.length+' questions, one at a time. Select **Answer this question**, submit your reply, and the next question will appear. Your progress is saved as you go.\\n\\nOnly the designated application reviewers can access this ticket. Please be honest and detailed. Do not share passwords, login codes, private contact details or other sensitive information.',0x263b57)],allowedMentions:{users:[i.user.id]}});
-      await sendStaffApplicationQuestion(channel,app.id,0);
-      return i.editReply({content:'Your private staff application ticket is ready: '+channel+'. Answer each question there to continue.'});
-    } catch(error) {
-      if(channel) await channel.delete('Rollback failed staff application setup').catch(()=>{});
-      await supabase.from('discord_staff_applications').delete().eq('id',app.id).eq('guild_id',i.guildId);
-      throw error;
-    }
-  }
-  if(i.isButton()&&i.customId.startsWith('sc_staff_answer_')) {
-    const parts=i.customId.split('_'),applicationId=parts[3],questionIndex=Number(parts[4]);
-    const q=STAFF_APPLICATION_QUESTIONS[questionIndex];
-    if(!q||!i.guildId) return i.reply({content:'That application question is no longer available.',ephemeral:true});
-    const modal=new ModalBuilder().setCustomId('sc_staff_answer_modal_'+applicationId+'_'+questionIndex).setTitle(('Application '+(questionIndex+1)+'/'+STAFF_APPLICATION_QUESTIONS.length+' • '+q.title).slice(0,45));
-    const field=new TextInputBuilder().setCustomId('staff_answer').setLabel(q.label.slice(0,45)).setPlaceholder(q.placeholder.slice(0,100)).setStyle(q.style||TextInputStyle.Paragraph).setMinLength(2).setMaxLength(q.max).setRequired(true);
-    modal.addComponents(new ActionRowBuilder().addComponents(field));
-    return i.showModal(modal);
-  }
-  if(i.isModalSubmit()&&i.customId.startsWith('sc_staff_answer_modal_')) {
-    const parts=i.customId.split('_'),applicationId=parts[4],questionIndex=Number(parts[5]);
-    const q=STAFF_APPLICATION_QUESTIONS[questionIndex];
-    if(!q||!i.guildId) return i.reply({content:'That application question is no longer available.',ephemeral:true});
-    await i.deferReply({ephemeral:true});
-    const {data:app,error}=await supabase.from('discord_staff_applications').select('id,discord_user_id,application_channel_id,current_question,status,answers,discord_tag').eq('id',applicationId).eq('guild_id',i.guildId).maybeSingle();
-    if(error) throw error;
-    if(!app||app.discord_user_id!==i.user.id||app.application_channel_id!==i.channelId) return i.editReply({content:'This application ticket does not belong to you.'});
-    if(app.status!=='DRAFT'||app.current_question!==questionIndex) return i.editReply({content:'This answer was already saved or the application has moved on. Please use the latest question in your ticket.'});
-    const value=clean(i.fields.getTextInputValue('staff_answer'),q.max);
-    if(q.key==='minecraft_username'&&!/^[A-Za-z0-9_]{3,16}$/.test(value)) return i.editReply({content:'Enter a valid Minecraft username (3–16 letters, numbers or underscores). Please try again.'});
-    const answers={...(app.answers||{}),[q.key]:value};
-    const nextIndex=questionIndex+1;
-    if(nextIndex<STAFF_APPLICATION_QUESTIONS.length) {
-      const {data:updated,error:updateError}=await supabase.from('discord_staff_applications').update({answers,current_question:nextIndex}).eq('id',applicationId).eq('guild_id',i.guildId).eq('status','DRAFT').eq('current_question',questionIndex).select('id').maybeSingle();
-      if(updateError) throw updateError;
-      if(!updated) return i.editReply({content:'Your answer could not be advanced because the application changed. Please use the latest question in the ticket.'});
-      await i.channel.send({embeds:[embed('Answer saved','Your answer to **'+q.title+'** has been recorded. Moving to the next question.',0x2ecc71)]});
-      await sendStaffApplicationQuestion(i.channel,applicationId,nextIndex);
-      return i.editReply({content:'Answer saved. The next question is ready in your application ticket.'});
-    }
-    const appForReview={id:applicationId,discord_user_id:app.discord_user_id,discord_tag:app.discord_tag};
-    const reviewEmbeds=staffApplicationReviewEmbeds(appForReview,answers);
-    const reviewButtons=new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId('sc_staff_review_'+applicationId+'_REVIEWING').setLabel('Start review').setStyle(ButtonStyle.Primary),
-      new ButtonBuilder().setCustomId('sc_staff_review_'+applicationId+'_INTERVIEW').setLabel('Interview').setStyle(ButtonStyle.Secondary),
-      new ButtonBuilder().setCustomId('sc_staff_review_'+applicationId+'_ON_HOLD').setLabel('Hold').setStyle(ButtonStyle.Secondary),
-      new ButtonBuilder().setCustomId('sc_staff_review_'+applicationId+'_APPROVED').setLabel('Accept').setStyle(ButtonStyle.Success),
-      new ButtonBuilder().setCustomId('sc_staff_review_'+applicationId+'_DECLINED').setLabel('Deny').setStyle(ButtonStyle.Danger)
-    );
     const settings=await getSettings(i.guildId);
     const reviewId=settings.staffApplicationsChannelId||settings.channels?.staffApplications;
     const review=reviewId?await client.channels.fetch(reviewId).catch(()=>null):null;
-    if(!review?.isTextBased()||typeof review.send!=='function') return i.editReply({content:'Your answers are saved, but the private review channel is unavailable. Please contact staff so they can finish routing your application.'});
-    const reviewMessage=await review.send({embeds:reviewEmbeds,components:[reviewButtons],allowedMentions:{users:[i.user.id]}});
-    const {data:submitted,error:submitError}=await supabase.from('discord_staff_applications').update({answers,status:'SUBMITTED',current_question:STAFF_APPLICATION_QUESTIONS.length,minecraft_username:answers.minecraft_username,position:answers.preferred_role||'Staff'}).eq('id',applicationId).eq('guild_id',i.guildId).eq('status','DRAFT').select('id').maybeSingle();
-    if(submitError||!submitted) {
-      await reviewMessage.delete().catch(()=>{});
-      if(submitError) throw submitError;
-      return i.editReply({content:'Your application could not be submitted because its status changed. Please contact staff.'});
+    if(!review?.isTextBased()||typeof review.send!=='function') return i.editReply({content:'Applications are temporarily unavailable because the private review channel is not configured. Please contact management.'});
+    const {data:app,error}=await supabase.from('discord_staff_applications').insert({
+      guild_id:i.guildId,discord_user_id:i.user.id,discord_tag:i.user.tag,minecraft_username:null,
+      position:applicationType,application_type:applicationType,application_mode:'DM',answers:{},status:'DRAFT',current_question:0
+    }).select('id').single();
+    if(error) throw error;
+    try {
+      await i.user.send({embeds:[embed('SolaceCore • '+applicationType+' application','Thanks for applying to the **'+applicationType+'** team. I will ask you a series of questions here, one at a time. Reply directly to each DM; your answers are saved automatically.\\n\\nYou can take your time. Please do not send passwords, login codes or private account details.',0x263b57)]});
+      await sendStaffApplicationDM(i.user,app.id,applicationType,0);
+      return i.editReply({content:'Your **'+applicationType+'** application has started. I have sent the first question to your Discord DMs. Reply to the bot there to continue.'});
+    } catch(dmError) {
+      await supabase.from('discord_staff_applications').delete().eq('id',app.id).eq('guild_id',i.guildId);
+      return i.editReply({content:'I could not DM you. Please enable direct messages from this server, then select your application category again.'});
     }
-    await i.channel.send({embeds:[embed('Application submitted!','You have completed all '+STAFF_APPLICATION_QUESTIONS.length+' questions. Your application has been sent to the private staff review queue. You can use this ticket if the team needs to follow up.',0x2ecc71)]});
-    return i.editReply({content:'All '+STAFF_APPLICATION_QUESTIONS.length+' answers have been saved and your application has been submitted successfully.'});
   }
   if(i.isButton()&&i.customId.startsWith('sc_staff_review_')) {
-    const parts=i.customId.split('_'), applicationId=parts[3], nextStatus=parts[4];
+    const parts=i.customId.split('_'),applicationId=parts[3],nextStatus=parts[4];
     const allowedStatuses=['REVIEWING','INTERVIEW','ON_HOLD','APPROVED','DECLINED'];
     if(!allowedStatuses.includes(nextStatus)) return i.reply({content:'That review action is not valid.',ephemeral:true});
     const isReviewer=i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)||i.memberPermissions?.has(PermissionFlagsBits.Administrator)||STAFF_APPLICATION_REVIEWER_ROLE_IDS.some(id=>i.member?.roles?.cache?.has(id));
     if(!isReviewer) return i.reply({content:'Only the designated application reviewers can review staff applications.',ephemeral:true});
     await i.deferUpdate();
-    const {data:app,error}=await supabase.from('discord_staff_applications').update({status:nextStatus}).eq('id',applicationId).eq('guild_id',i.guildId).select('id,discord_user_id,position').maybeSingle();
+    const {data:app,error}=await supabase.from('discord_staff_applications').select('id,discord_user_id,position,application_type,application_channel_id,discord_tag').eq('id',applicationId).eq('guild_id',i.guildId).maybeSingle();
     if(error) throw error;
     if(!app) return i.followUp({content:'Application not found. It may already have been removed.',ephemeral:true});
+    let interviewChannel=app.application_channel_id?await i.guild.channels.fetch(app.application_channel_id).catch(()=>null):null;
+    if(nextStatus==='INTERVIEW'&&!interviewChannel) {
+      const parent=await i.guild.channels.fetch('1587774018662961224').catch(()=>null);
+      if(!parent||parent.type!==ChannelType.GuildCategory) return i.followUp({content:'The private interview category is unavailable. Please contact an administrator.',ephemeral:true});
+      const applicant=await client.users.fetch(app.discord_user_id).catch(()=>null);
+      const reviewerRoles=STAFF_APPLICATION_REVIEWER_ROLE_IDS.map(id=>i.guild.roles.cache.get(id)).filter(Boolean);
+      interviewChannel=await i.guild.channels.create({
+        name:'interview-'+(applicant?.username||app.discord_user_id).toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,18),
+        type:ChannelType.GuildText,parent:parent.id,
+        topic:'Private SolaceCore staff interview • '+applicationId,
+        permissionOverwrites:[
+          {id:i.guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},
+          {id:app.discord_user_id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.AttachFiles]},
+          ...reviewerRoles.map(role=>({id:role.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.EmbedLinks,PermissionFlagsBits.AttachFiles]}))
+        ],
+        reason:'Create private staff application interview room'
+      });
+      await interviewChannel.send({content:'<@'+app.discord_user_id+'>',embeds:[embed('SolaceCore • Interview room','Your **'+clean(app.application_type||'Staff',80)+'** application has reached the interview stage. The authorised review team will speak with you here. Please keep the conversation respectful and do not share passwords or login codes.',0x3498db)],allowedMentions:{users:[app.discord_user_id]}});
+    }
+    const updateData={status:nextStatus};
+    if(nextStatus==='INTERVIEW'&&interviewChannel) updateData.application_channel_id=interviewChannel.id;
+    const {error:updateError}=await supabase.from('discord_staff_applications').update(updateData).eq('id',applicationId).eq('guild_id',i.guildId);
+    if(updateError) throw updateError;
     const statusLabel=nextStatus.replace('_',' ');
     const reviewEmbeds=i.message.embeds.map(e=>EmbedBuilder.from(e));
-    reviewEmbeds[0]=embed('Staff application • '+statusLabel,'**Applicant:** <@'+app.discord_user_id+'>\\n**Role:** '+clean(app.position,80)+'\\n**Application ID:** '+app.id+'\\n**Review status:** **'+statusLabel+'**',nextStatus==='APPROVED'?0x2ecc71:nextStatus==='DECLINED'?0xe74c3c:0x3498db);
+    reviewEmbeds[0]=embed('Staff application • '+statusLabel,'**Applicant:** <@'+app.discord_user_id+'>\\n**Category:** '+clean(app.application_type||'Discord Staff',80)+'\\n**Role:** '+clean(app.position,80)+'\\n**Application ID:** '+app.id+'\\n**Review status:** **'+statusLabel+'**'+(interviewChannel?'\\n**Interview room:** <#'+interviewChannel.id+'>':''),nextStatus==='APPROVED'?0x2ecc71:nextStatus==='DECLINED'?0xe74c3c:nextStatus==='INTERVIEW'?0x9b59b6:0x3498db);
     await i.message.edit({embeds:reviewEmbeds,components:i.message.components,allowedMentions:{parse:[]}});
     const applicant=await client.users.fetch(app.discord_user_id).catch(()=>null);
-    if(applicant) await applicant.send('Your SolaceCore staff application status has changed to **'+statusLabel+'**.').catch(()=>{});
+    if(applicant) {
+      const message='Your SolaceCore **'+clean(app.application_type||'staff',80)+'** application status has changed to **'+statusLabel+'**.'+(interviewChannel?' Your private interview room is ready in <#'+interviewChannel.id+'>.':'');
+      await applicant.send(message).catch(()=>{});
+    }
+    if(interviewChannel) return i.followUp({content:'Private interview room ready: '+interviewChannel,ephemeral:true});
     return;
   }
-
   if(i.isButton()&&i.customId.startsWith('solace_ticket_page_')) {
     const parts=i.customId.split('_');
     const kind=parts[3],page=Number(parts[4]);
@@ -1541,24 +1565,24 @@ async function ensureStaffPanelCategory() {
 
 async function repairLegacyStaffApplicationQueue() {
   const {data:legacy,error}=await supabase.from('discord_staff_applications')
-    .select('id,discord_user_id,discord_tag,minecraft_username,position,answers,created_at')
-    .eq('guild_id',guildId).eq('status','SUBMITTED').is('application_channel_id',null)
-    .order('created_at',{ascending:true}).limit(25);
+    .select('id,discord_user_id,discord_tag,minecraft_username,position,answers,created_at,status,application_type')
+    .eq('guild_id',guildId).eq('application_mode','LEGACY').not('status','in','("DRAFT","DECLINED","APPROVED")')
+    .is('application_channel_id',null).order('created_at',{ascending:true}).limit(25);
   if(error) throw error;
   if(!legacy?.length) return;
   const settings=await getSettings(guildId);
   const reviewId=settings.staffApplicationsChannelId||settings.channels?.staffApplications;
   const review=reviewId?await client.channels.fetch(reviewId).catch(()=>null):null;
-  if(!review?.isTextBased()||typeof review.send!=='function') throw new Error('Cannot recover legacy staff applications: private review channel is unavailable.');
+  if(!review?.isTextBased()||typeof review.send!=='function') throw new Error('Cannot sync legacy staff applications: private review channel is unavailable.');
   const recent=await review.messages.fetch({limit:100});
-  let posted=0;
+  let posted=0,updated=0;
   for(const app of legacy) {
     const marker='legacy-staff-app-'+app.id;
-    const alreadyPosted=[...recent.values()].some(m=>m.author.id===client.user.id&&m.embeds.some(e=>e.footer?.text?.includes(marker)));
-    if(alreadyPosted) continue;
+    const existing=[...recent.values()].find(m=>m.author.id===client.user.id&&m.embeds.some(e=>e.footer?.text?.includes(marker)));
+    const statusLabel=String(app.status||'SUBMITTED').replace('_',' ');
     const response=clean(app.answers?.response||'No written response was saved.',1200);
-    const description='**Applicant:** <@'+app.discord_user_id+'>\\n**Discord:** '+clean(app.discord_tag,80)+'\\n**Minecraft:** '+clean(app.minecraft_username,16)+'\\n**Requested role:** '+clean(app.position,80)+'\\n**Submitted:** '+new Date(app.created_at).toISOString()+'\\n**Application ID:** '+app.id+'\\n\\n**Saved response**\\n'+response+'\\n\\n⚠️ This is an older apply submission. It did not create a private application ticket, so the original 25-question application flow was not completed.';
-    const card=embed('Legacy staff application • Needs review',description,0xe0a13a);
+    const description='**Applicant:** <@'+app.discord_user_id+'>\\n**Discord:** '+clean(app.discord_tag,80)+'\\n**Category:** '+clean(app.application_type||'Discord Staff',80)+'\\n**Minecraft:** '+clean(app.minecraft_username,16)+'\\n**Requested role:** '+clean(app.position,80)+'\\n**Submitted:** '+new Date(app.created_at).toISOString()+'\\n**Application ID:** '+app.id+'\\n**Review status:** **'+statusLabel+'**\\n\\n**Saved response**\\n'+response+'\\n\\n⚠️ Older application record: the original application did not use the current question flow.';
+    const card=embed('Staff application • '+statusLabel,description,app.status==='INTERVIEW'?0x9b59b6:app.status==='ON_HOLD'?0xe0a13a:0x3498db);
     card.setFooter({text:'SolaceCore • '+marker});
     const controls=new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId('sc_staff_review_'+app.id+'_REVIEWING').setLabel('Start review').setStyle(ButtonStyle.Primary),
@@ -1567,10 +1591,10 @@ async function repairLegacyStaffApplicationQueue() {
       new ButtonBuilder().setCustomId('sc_staff_review_'+app.id+'_APPROVED').setLabel('Accept').setStyle(ButtonStyle.Success),
       new ButtonBuilder().setCustomId('sc_staff_review_'+app.id+'_DECLINED').setLabel('Deny').setStyle(ButtonStyle.Danger)
     );
-    await review.send({embeds:[card],components:[controls],allowedMentions:{users:[app.discord_user_id]}});
-    posted++;
+    if(existing) { await existing.edit({embeds:[card],components:[controls],allowedMentions:{parse:[]}}); updated++; }
+    else { await review.send({embeds:[card],components:[controls],allowedMentions:{users:[app.discord_user_id]}}); posted++; }
   }
-  if(posted) console.log('[SolaceCore Discord] Recovered '+posted+' legacy staff application(s) into the private review queue.');
+  if(posted||updated) console.log('[SolaceCore Discord] Legacy application review cards synced: '+posted+' posted, '+updated+' updated.');
 }
 
 async function ensurePartnerApplicationPanel() {
@@ -1696,6 +1720,57 @@ client.once('clientReady',async()=>{
   setInterval(()=>syncEventWaitlistNotifications().catch(e=>logError('waitlist notifications',e)),10000);
   await syncApprovedRewardRoles().catch(e=>logError('reward role sync',e));
   setInterval(()=>syncApprovedRewardRoles().catch(e=>logError('reward role sync',e)),30000);
+});
+client.on('messageCreate',async message=>{
+  if(message.author.bot||message.guild) return;
+  try {
+    const {data:apps,error}=await supabase.from('discord_staff_applications')
+      .select('id,guild_id,discord_user_id,discord_tag,application_type,application_mode,current_question,answers,status')
+      .eq('discord_user_id',message.author.id).eq('status','DRAFT').eq('application_mode','DM')
+      .order('created_at',{ascending:false}).limit(1);
+    if(error) throw error;
+    const app=apps?.[0]; if(!app) return;
+    const questions=getStaffApplicationQuestions(app.application_type||'Discord Staff');
+    const index=Number(app.current_question||0),q=questions[index];
+    if(!q) return;
+    const raw=message.content||'';
+    if(!raw.trim()) return message.reply('Please send your answer as a text message so I can save it.');
+    const value=clean(raw,q.max);
+    if(value.length<2) return message.reply('Please add a little more detail before sending your answer.');
+    if(q.key==='minecraft_username'&&!/^[A-Za-z0-9_]{3,16}$/.test(value)) return message.reply('Please enter a valid Minecraft username (3–16 letters, numbers or underscores).');
+    const answers={...(app.answers||{}),[q.key]:value};
+    const nextIndex=index+1;
+    if(nextIndex<questions.length) {
+      const {data:updated,error:updateError}=await supabase.from('discord_staff_applications').update({answers,current_question:nextIndex}).eq('id',app.id).eq('status','DRAFT').eq('current_question',index).select('id').maybeSingle();
+      if(updateError) throw updateError;
+      if(!updated) return message.reply('I could not save that answer because the application has moved on. Please send your latest answer again.');
+      await message.reply('Saved your answer to **'+q.title+'**. Here is the next question.');
+      return sendStaffApplicationDM(message.author,app.id,app.application_type||'Discord Staff',nextIndex);
+    }
+    const settings=await getSettings(app.guild_id);
+    const reviewId=settings.staffApplicationsChannelId||settings.channels?.staffApplications;
+    const review=reviewId?await client.channels.fetch(reviewId).catch(()=>null):null;
+    if(!review?.isTextBased()||typeof review.send!=='function') return message.reply('Your answers are saved, but the staff review queue is unavailable. Please contact staff; your progress has not been lost.');
+    const reviewEmbeds=staffApplicationReviewEmbeds(app,answers,app.application_type||'Discord Staff');
+    const reviewButtons=new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('sc_staff_review_'+app.id+'_REVIEWING').setLabel('Start review').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId('sc_staff_review_'+app.id+'_INTERVIEW').setLabel('Interview').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId('sc_staff_review_'+app.id+'_ON_HOLD').setLabel('Hold').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId('sc_staff_review_'+app.id+'_APPROVED').setLabel('Accept').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId('sc_staff_review_'+app.id+'_DECLINED').setLabel('Deny').setStyle(ButtonStyle.Danger)
+    );
+    const posted=await review.send({embeds:reviewEmbeds,components:[reviewButtons],allowedMentions:{users:[app.discord_user_id]}});
+    const {data:submitted,error:submitError}=await supabase.from('discord_staff_applications').update({answers,status:'SUBMITTED',current_question:questions.length,minecraft_username:answers.minecraft_username||null,position:answers.preferred_role||app.application_type}).eq('id',app.id).eq('status','DRAFT').select('id').maybeSingle();
+    if(submitError||!submitted) {
+      await posted.delete().catch(()=>{});
+      if(submitError) throw submitError;
+      return message.reply('Your application status changed before submission. Please contact the staff team.');
+    }
+    await message.reply('All **'+questions.length+'** answers have been saved. Your application has been submitted to the private staff review team. They will contact you when it has been reviewed.');
+  } catch(error) {
+    logError('staff application DM answer',error);
+    message.reply('I could not process that answer just now. Your previous saved answers are safe; please try again in a moment.').catch(()=>{});
+  }
 });
 client.on('interactionCreate',i=>handleInteraction(i).catch(error=>{logError('interaction '+(i.customId||i.commandName||'unknown'),error);const payload={content:'That action could not be completed. Please try again or contact staff.'};if(i.deferred||i.replied)i.followUp({...payload,ephemeral:true}).catch(()=>{});else i.reply({...payload,ephemeral:true}).catch(()=>{});}));
 client.on('voiceStateUpdate',async(oldState,newState)=>{
