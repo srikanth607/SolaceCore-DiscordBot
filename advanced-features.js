@@ -210,6 +210,10 @@ Want your Discord community to become an official SolaceCore partner? Submit an 
         };
         const serverName=cleanPartnerText(updated.server_name,80);
         const invite=String(updated.invite_url??'').trim();
+        const submittedDetails=String(updated.description??'').replace(/\\\\n/g,'\\n');
+        const aboutText=submittedDetails.split(/\\n\\s*\\*\\*Community activity:\\*\\*/i)[0];
+        const activityText=submittedDetails.match(/\\*\\*Community activity:\\*\\*\\s*([\\s\\S]*?)(?=\\n\\s*\\*\\*Partnership goals:\\*\\*|$)/i)?.[1];
+        const goalText=submittedDetails.match(/\\*\\*Partnership goals:\\*\\*\\s*([\\s\\S]*)$/i)?.[1];
         const nextReview=Math.floor((Date.now()+90*86400000)/1000);
         const feature=new EmbedBuilder()
           .setColor(0x67d5ff)
@@ -219,9 +223,9 @@ Want your Discord community to become an official SolaceCore partner? Submit an 
             'A new community has joined the SolaceCore partner network. Check them out and show their community some support.\\n\\n'+
             (invite?'[ **JOIN THE COMMUNITY** ]('+invite+')':'*Community invite unavailable.*'))
           .addFields(
-            {name:'ABOUT THE COMMUNITY',value:cleanPartnerText(updated.description,900),inline:false},
-            {name:'COMMUNITY PERKS & ACTIVITY',value:cleanPartnerText(updated.community_activity,900),inline:false},
-            {name:'PARTNERSHIP GOAL',value:cleanPartnerText(updated.partnership_goals,500),inline:false},
+            {name:'ABOUT THE COMMUNITY',value:cleanPartnerText(aboutText,900),inline:false},
+            {name:'COMMUNITY PERKS & ACTIVITY',value:cleanPartnerText(activityText,900),inline:false},
+            {name:'PARTNERSHIP GOAL',value:cleanPartnerText(goalText,500),inline:false},
             {name:'NEXT PARTNER REVIEW',value:'<t:'+nextReview+':D>  •  <t:'+nextReview+':R>',inline:true}
           )
           .setFooter({text:'SolaceCore Partner Network  •  One Community. One Experience.'})
