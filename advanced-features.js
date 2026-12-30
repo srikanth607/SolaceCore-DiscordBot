@@ -14,6 +14,10 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
     new SlashCommandBuilder().setName('poll-create').setDescription('Create a live button-voting poll').addStringOption(o=>o.setName('question').setDescription('Poll question').setMaxLength(200).setRequired(true)).addStringOption(o=>o.setName('option_one').setDescription('First option').setMaxLength(80).setRequired(true)).addStringOption(o=>o.setName('option_two').setDescription('Second option').setMaxLength(80).setRequired(true)).addIntegerOption(o=>o.setName('hours').setDescription('Auto-close after hours (1–168)').setMinValue(1).setMaxValue(168).setRequired(false)),
     new SlashCommandBuilder().setName('suggestion-create').setDescription('Submit a suggestion for staff review').addStringOption(o=>o.setName('idea').setDescription('Your idea').setMaxLength(1500).setRequired(true)),
     new SlashCommandBuilder().setName('case-note').setDescription('Add a private staff note to a member case').addUserOption(o=>o.setName('member').setDescription('Member').setRequired(true)).addStringOption(o=>o.setName('note').setDescription('Private staff note').setMaxLength(1200).setRequired(true)),
+    new SlashCommandBuilder().setName('ticket-note').setDescription('Save a private internal note on the current ticket').addStringOption(o=>o.setName('note').setDescription('Staff-only note').setMaxLength(1200).setRequired(true)),
+    new SlashCommandBuilder().setName('ticket-handover').setDescription('Hand an open ticket to another staff member').addUserOption(o=>o.setName('member').setDescription('New assigned staff member').setRequired(true)),
+    new SlashCommandBuilder().setName('ticket-reopen').setDescription('Reopen a previously closed support ticket').addChannelOption(o=>o.setName('channel').setDescription('Closed ticket channel').addChannelTypes(ChannelType.GuildText).setRequired(true)),
+    new SlashCommandBuilder().setName('case-history').setDescription('View private staff notes for a member').addUserOption(o=>o.setName('member').setDescription('Member').setRequired(true)),
     new SlashCommandBuilder().setName('ticket-report').setDescription('View support ticket workload and response overview')
   ].map(x=>x.toJSON());
 
@@ -131,6 +135,45 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
         const {error}=await supabase.from('discord_member_case_notes').insert({guild_id:guildId,discord_user_id:member.id,author_user_id:i.user.id,note});
         if(error)throw error;
         return i.reply({content:'Private case note saved for '+member.tag+'.',ephemeral:true});
+      }
+      if(i.commandName==='ticket-note'){
+        if(!staff(i))return i.reply({content:'Staff permission is required.',ephemeral:true});
+        const {data:t,error}=await supabase.from('discord_tickets').select('id').eq('guild_id',guildId).eq('channel_id',i.channelId).eq('status','OPEN').maybeSingle();
+        if(error)throw error;if(!t)return i.reply({content:'Use this command inside an open SolaceCore ticket.',ephemeral:true});
+        const note=safe(i.options.getString('note'),1200);
+        const {error:saveError}=await supabase.from('discord_ticket_notes').insert({guild_id:guildId,ticket_id:t.id,channel_id:i.channelId,author_user_id:i.user.id,note});
+        if(saveError)throw saveError;
+        return i.reply({content:'Private internal note saved. It is not visible to the ticket opener.',ephemeral:true});
+      }
+      if(i.commandName==='ticket-handover'){
+        if(!staff(i))return i.reply({content:'Staff permission is required.',ephemeral:true});
+        const target=i.options.getUser('member');
+        const {data:t,error}=await supabase.from('discord_tickets').select('id,opener_user_id,claimed_by').eq('guild_id',guildId).eq('channel_id',i.channelId).eq('status','OPEN').maybeSingle();
+        if(error)throw error;if(!t)return i.reply({content:'Use this command inside an open SolaceCore ticket.',ephemeral:true});
+        const {error:updateError}=await supabase.from('discord_tickets').update({claimed_by:target.id}).eq('id',t.id);
+        if(updateError)throw updateError;
+        await i.channel.send({embeds:[card('↪️ Ticket handed over', 'This ticket is now assigned to '+target+'.')]});
+        return i.reply({content:'Ticket handed over to '+target.tag+'.',ephemeral:true});
+      }
+      if(i.commandName==='ticket-reopen'){
+        if(!staff(i))return i.reply({content:'Staff permission is required.',ephemeral:true});
+        const channel=i.options.getChannel('channel');
+        const {data:t,error}=await supabase.from('discord_tickets').select('id,opener_user_id,category').eq('guild_id',guildId).eq('channel_id',channel.id).eq('status','CLOSED').maybeSingle();
+        if(error)throw error;if(!t)return i.reply({content:'No closed SolaceCore ticket was found for that channel.',ephemeral:true});
+        const {error:updateError}=await supabase.from('discord_tickets').update({status:'OPEN',closed_by:null,closed_at:null,close_reason:null}).eq('id',t.id);
+        if(updateError)throw updateError;
+        await channel.permissionOverwrites.edit(t.opener_user_id,{ViewChannel:true,SendMessages:true,ReadMessageHistory:true});
+        if(channel.name.startsWith('closed-'))await channel.setName(channel.name.slice(7)).catch(()=>{});
+        await channel.send({embeds:[card('🔓 Ticket reopened','This support ticket has been reopened by '+i.user+'.')]});
+        return i.reply({content:'Ticket reopened: '+channel,ephemeral:true});
+      }
+      if(i.commandName==='case-history'){
+        if(!staff(i))return i.reply({content:'Staff permission is required.',ephemeral:true});
+        const member=i.options.getUser('member');
+        const {data:notes,error}=await supabase.from('discord_member_case_notes').select('author_user_id,note,created_at').eq('guild_id',guildId).eq('discord_user_id',member.id).order('created_at',{ascending:false}).limit(10);
+        if(error)throw error;
+        const body=(notes||[]).map((n,k)=>'**'+(k+1)+'.** '+safe(n.note,500)+'\\n<@'+n.author_user_id+'> · <t:'+Math.floor(new Date(n.created_at).getTime()/1000)+':R>').join('\\n\\n')||'No private staff notes recorded.';
+        return i.reply({content:body,ephemeral:true});
       }
       if(i.commandName==='ticket-report'){
         if(!staff(i))return i.reply({content:'Staff permission is required.',ephemeral:true});
