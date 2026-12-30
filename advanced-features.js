@@ -4,7 +4,8 @@ import {
 } from 'discord.js';
 
 const safe=(v,n=1000)=>String(v??'').replace(/[\u0000-\u001f]/g,' ').trim().slice(0,n);
-const card=(title,description,color=0x67d5ff)=>{const guild=client.guilds.cache.get(guildId);const emojis=guild?[...guild.emojis.cache.values()]:[];const words=String(title||'').toLowerCase().replace(/[^a-z0-9 ]/g,' ').split(/\s+/).filter(Boolean);const match=emojis.find(e=>words.some(w=>w.length>2&&e.name.toLowerCase().includes(w)));const chosen=match||(emojis.length?emojis[words.join('').length%emojis.length]:null);const mark=chosen?(chosen.animated?'<a:'+chosen.name+':'+chosen.id+'>':'<:'+chosen.name+':'+chosen.id+'>'):'✨';const brand=emojis[emojis.length-1];const foot=brand?(brand.animated?'<a:'+brand.name+':'+brand.id+'>':'<:'+brand.name+':'+brand.id+'>'):'❄️';return new EmbedBuilder().setColor(color).setTitle(mark+' '+title).setDescription(description).setFooter({text:foot+' SolaceCore • One Community. One Experience.'}).setTimestamp();};
+let advancedClient=null, advancedGuildId=null;
+const card=(title,description,color=0x67d5ff)=>{const guild=advancedClient?.guilds.cache.get(advancedGuildId);const emojis=guild?[...guild.emojis.cache.values()]:[];const words=String(title||'').toLowerCase().replace(/[^a-z0-9 ]/g,' ').split(/\s+/).filter(Boolean);const match=emojis.find(e=>words.some(w=>w.length>2&&e.name.toLowerCase().includes(w)));const chosen=match||(emojis.length?emojis[words.join('').length%emojis.length]:null);const mark=chosen?(chosen.animated?'<a:'+chosen.name+':'+chosen.id+'>':'<:'+chosen.name+':'+chosen.id+'>'):'✨';const brand=emojis[emojis.length-1];const foot=brand?(brand.animated?'<a:'+brand.name+':'+brand.id+'>':'<:'+brand.name+':'+brand.id+'>'):'❄️';return new EmbedBuilder().setColor(color).setTitle(mark+' '+title).setDescription(description).setFooter({text:foot+' SolaceCore • One Community. One Experience.'}).setTimestamp();};
 async function staff(i,supabase,guildId){
   if(i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)||i.memberPermissions?.has(PermissionFlagsBits.ModerateMembers)||i.memberPermissions?.has(PermissionFlagsBits.Administrator))return true;
   const {data,error}=await supabase.from('discord_guild_settings').select('settings').eq('guild_id',guildId).maybeSingle();
@@ -14,6 +15,7 @@ async function staff(i,supabase,guildId){
 }
 
 export function installAdvancedFeatures(client,supabase,guildId,token,logError=()=>{}) {
+  advancedClient=client; advancedGuildId=guildId;
   const commands=[
     new SlashCommandBuilder().setName('poll-create').setDescription('Create a live button-voting poll').addStringOption(o=>o.setName('question').setDescription('Poll question').setMaxLength(200).setRequired(true)).addStringOption(o=>o.setName('option_one').setDescription('First option').setMaxLength(80).setRequired(true)).addStringOption(o=>o.setName('option_two').setDescription('Second option').setMaxLength(80).setRequired(true)).addIntegerOption(o=>o.setName('hours').setDescription('Auto-close after hours (1–168)').setMinValue(1).setMaxValue(168).setRequired(false)),
     new SlashCommandBuilder().setName('suggestion-create').setDescription('Submit a suggestion for staff review').addStringOption(o=>o.setName('idea').setDescription('Your idea').setMaxLength(1500).setRequired(true)),
