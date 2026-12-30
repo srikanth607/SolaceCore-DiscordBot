@@ -822,7 +822,7 @@ async function handleInteraction(i) {
       const {error:clearError}=await supabase.from('discord_event_team_votes').delete().eq('team_id',team.id);
       if(clearError) throw clearError;
       const channel=team.text_channel_id?await i.guild.channels.fetch(team.text_channel_id).catch(()=>null):null;
-      if(channel?.isTextBased()) await channel.send({embeds:[embed('Captain election • '+clean(team.name,80),'Voting is open. Team members can use /team-vote with their chosen candidate. One vote per member; votes can be changed until staff closes the election.')]});
+      if(channel?.isTextBased()) await channel.send({embeds:[embed('Captain election • '+clean(team.name,80),'Voting is open. Team members can use /team-vote with their chosen candidate. One vote per member; votes can be changed until staff closes the election.')],allowedMentions:{parse:[]}});
       return i.reply({content:'Captain election opened for '+clean(team.name,80)+'. Team members can vote with /team-vote.',ephemeral:true});
     }
     if(cmd==='team-vote') {
@@ -851,7 +851,7 @@ async function handleInteraction(i) {
       const {error:updateError}=await supabase.from('discord_event_teams').update({captain_discord_user_id:winner}).eq('id',team.id);
       if(updateError) throw updateError;
       const channel=team.text_channel_id?await i.guild.channels.fetch(team.text_channel_id).catch(()=>null):null;
-      if(channel?.isTextBased()) await channel.send({embeds:[embed('New team captain','<@'+winner+'> was elected captain of '+clean(team.name,80)+' with '+ranked[0][1]+' vote(s).')]});
+      if(channel?.isTextBased()) await channel.send({content:'<@'+winner+'>',embeds:[embed('New team captain','<@'+winner+'> was elected captain of '+clean(team.name,80)+' with '+ranked[0][1]+' vote(s).')],allowedMentions:{users:[winner]}});
       return i.reply({content:'<@'+winner+'> is now the elected captain of '+clean(team.name,80)+'.',ephemeral:false});
     }
     if(cmd==='bracket-manual-create') {
@@ -913,7 +913,7 @@ async function handleInteraction(i) {
       if(!bracket||bracket.guild_id!==i.guildId) return i.reply({content:'Match not found in this server.',ephemeral:true});
       const {data,error}=await supabase.rpc('solace_record_bracket_winner',{p_match_id:matchId,p_winner_discord_user_id:winner.id,p_note:note});
       if(error) return i.reply({content:error.message.includes('WINNER_NOT_IN_MATCH')?'That member is not in this match.':'Could not record this result. Check the match ID and status.',ephemeral:true});
-      return i.reply({content:'Result recorded. <@'+winner.id+'> advances to the next round.',ephemeral:true});
+      return i.reply({content:'Result recorded. <@'+winner.id+'> advances to the next round.',allowedMentions:{users:[winner.id]},ephemeral:true});
     }
     if(cmd==='staff-interview') {
       const target=i.options.getUser('member'), scheduledAt=new Date(i.options.getString('scheduled_at'));
