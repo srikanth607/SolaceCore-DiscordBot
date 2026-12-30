@@ -1491,7 +1491,7 @@ async function ensureStaffPanelCategory() {
       await channel.permissionOverwrites.delete(configuredStaffRoleId).catch(()=>{});
       for(const overwrite of permissions) {
         const type=guild.roles.cache.has(overwrite.id)?0:1;
-        await client.rest.put(Routes.channelPermission(channel.id,overwrite.id),{body:{type,allow:PermissionsBitField.resolve(overwrite.allow||[]).bitfield.toString(),deny:PermissionsBitField.resolve(overwrite.deny||[]).bitfield.toString()}});
+        await client.rest.put(Routes.channelPermission(channel.id,overwrite.id),{body:{type,allow:PermissionsBitField.resolve(overwrite.allow||[]).toString(),deny:PermissionsBitField.resolve(overwrite.deny||[]).toString()}});
       }
       console.log('[SolaceCore Discord] Staff application review permissions enforced in '+channel.id+' for '+applicationReviewerRoles.map(role=>role.id).join(', ')+'.');
     }
