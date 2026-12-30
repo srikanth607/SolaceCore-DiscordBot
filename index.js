@@ -229,7 +229,7 @@ async function decideModerationCase(interaction, caseId, approve, note='') {
   }
   const decidedAt=new Date().toISOString();
   const update={status:finalStatus,reviewed_by:interaction.user.id,reviewed_by_tag:interaction.user.tag,decision_note:clean(note||failure,1000),decided_at:decidedAt,updated_at:decidedAt,...(finalStatus==='APPROVED'?{executed_at:decidedAt}:{})};
-  const {data:updated,error:updateError}=await supabase.from('discord_moderation_cases').update(update).eq('id',caseId).eq('status','PENDING').select('id').maybeSingle();
+  const {data:updated,error:updateError}=await supabase.from('discord_moderation_cases').update(update).eq('id',caseId).eq('status','PROCESSING').select('id').maybeSingle();
   if(updateError) throw updateError;
   if(!updated) return interaction.followUp({content:'Another reviewer changed this case first. No duplicate decision was recorded.',ephemeral:true});
   if(finalStatus==='APPROVED') {
