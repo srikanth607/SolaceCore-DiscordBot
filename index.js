@@ -695,7 +695,7 @@ async function handleInteraction(i) {
 Good judgement, calm communication, fairness, reliability, teamwork and willingness to ask senior staff for help.
 
 **Application format**
-Your application opens a private application ticket. The bot asks one question at a time, saves each answer and then moves to the next question. You can take your time and answer in detail.
+After you choose a team category, the bot sends your questions directly to your Discord DMs, one at a time. Reply to each DM; every answer is saved before the next question is sent. A private interview channel is created only if the review team invites you to interview.
 
 **Review process**
 Your completed application goes to the private staff review channel. Shortlisted applicants may be invited to an interview. Applying does not guarantee a position.`,0x263b57)]});
@@ -1035,7 +1035,7 @@ We're looking for people who are helpful, fair and dependable — people who wan
 • New applicants are welcome — previous staff experience isn't required
 
 📋 **What's in the application?**
-You'll get a private application ticket with **25 questions**, asked one at a time. Your answer is saved before the next question appears.
+Choose one of **10 application categories**. The bot will DM you a tailored set of questions, one at a time, and save each reply automatically. No application ticket is needed while you answer.
 
 🛡️ **What we'll ask about**
 • Your experience, availability and reasons for applying
@@ -1044,9 +1044,9 @@ You'll get a private application ticket with **25 questions**, asked one at a ti
 • How you handle feedback, fairness and private information
 
 🔎 **What happens after you apply?**
-**Submit → Management review → Possible interview → Final decision**
+**Choose category → Answer DM questions → Management review → Possible interview ticket → Final decision**
 
-Your application is private and only the designated application reviewers can access it. Be honest and give answers in your own words. Never share passwords, login codes or private contact details. Applying does not guarantee a position.`,0x263b57).setFooter({text:'SolaceCore • Staff Applications • solacecore-staff-application-panel-v3'});
+Your application is private and only the designated application reviewers can access it. Be honest and give answers in your own words. Never share passwords, login codes or private contact details. Applying does not guarantee a position.`,0x263b57).setFooter({text:'SolaceCore • Staff Applications • solacecore-staff-application-panel-v4'});
       const rows=[new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId('sc_staff_apply_open').setLabel('Start Application').setStyle(ButtonStyle.Primary).setEmoji('🛡️'),
         new ButtonBuilder().setCustomId('sc_staff_apply_guidelines').setLabel('Guidelines & Process').setStyle(ButtonStyle.Secondary).setEmoji('📋')
