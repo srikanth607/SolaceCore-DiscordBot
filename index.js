@@ -854,7 +854,235 @@ function staffApplicationReviewEmbeds(app,answers,applicationType='Discord Staff
   return embeds;
 }
 
+async function handleLOAInteraction(i) {
+  if(i.isButton()&&i.customId==='sc_loa_request') {
+    const settings=await getSettings(i.guildId);
+    const allowed=[...STAFF_LOA_ROLE_IDS,...Object.values(settings.roles||{}).filter(Boolean)];
+    if(!i.member?.roles?.cache?.some(r=>allowed.includes(r.id))&&!i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) return i.reply({content:'Only current SolaceCore staff can request leave.',ephemeral:true});
+    const {data:active,error}=await supabase.from('discord_staff_leave_requests').select('id,status').eq('guild_id',i.guildId).eq('discord_user_id',i.user.id).eq('status','PENDING').limit(1);
+    if(error) throw error;
+    if(active?.length) return i.reply({content:'You already have a pending leave request: '+active[0].id+'. Check My requests for details.',ephemeral:true});
+    const modal=new ModalBuilder().setCustomId('sc_loa_request_modal').setTitle('Submit a staff leave request');
+    modal.addComponents(
+      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('starts_at').setLabel('Start date & time (include timezone)').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(80).setPlaceholder('2027-01-02T09:00:00+05:30')),
+      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('ends_at').setLabel('Return date & time (optional)').setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(80).setPlaceholder('2027-01-05T09:00:00+05:30')),
+      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('reason').setLabel('Reason (avoid sensitive personal details)').setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(700))
+    );
+    return i.showModal(modal);
+  }
+  if(i.isButton()&&i.customId==='sc_loa_mine') {
+    const {data,error}=await supabase.from('discord_staff_leave_requests').select('id,starts_at,ends_at,reason,status,created_at,reviewed_at').eq('guild_id',i.guildId).eq('discord_user_id',i.user.id).order('created_at',{ascending:false}).limit(8);
+    if(error) throw error;
+    if(!data?.length) return i.reply({content:'You have no leave requests yet. Use Request leave to submit one.',ephemeral:true});
+    const body=data.map((r,n)=>'**'+(n+1)+'. '+r.status+'** • '+r.id+'\nStart: <t:'+Math.floor(new Date(r.starts_at).getTime()/1000)+':F>\nEnd: '+(r.ends_at?'<t:'+Math.floor(new Date(r.ends_at).getTime()/1000)+':F>':'Not specified')+'\nReason: '+clean(r.reason,180)+(r.reviewed_at?'\nReviewed: <t:'+Math.floor(new Date(r.reviewed_at).getTime()/1000)+':R>':'')).join('\n\n');
+    const pending=data.find(r=>r.status==='PENDING');
+    const components=pending?[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sc_loa_withdraw_'+pending.id).setLabel('Withdraw pending request').setStyle(ButtonStyle.Danger))]:[];
+    return i.reply({embeds:[embed('Your staff leave requests',body,0x263b57)],components,ephemeral:true});
+  }
+  if(i.isButton()&&i.customId==='sc_loa_policy') {
+    return i.reply({embeds:[embed('Staff leave • Guidelines',
+      '**Before submitting**\n• Submit as early as reasonably possible.\n• Include a timezone in both dates.\n• Use a clear, concise reason; sensitive details are not needed.\n• If your return date changes, contact management.\n\n**Review process**\n• Management may approve, decline or request clarification.\n• A request remains pending until a decision is recorded.\n• You will receive a private Discord notification when reviewed.\n• Do not assume leave is approved until you receive confirmation.\n\n**Privacy**\nOnly staff and authorised reviewers can access the LOA portal and review queue. Internal notes are restricted to reviewers.',0x263b57)],ephemeral:true});
+  }
+  if(i.isButton()&&i.customId.startsWith('sc_loa_withdraw_')) {
+    const id=i.customId.slice('sc_loa_withdraw_'.length);
+    const {data,error}=await supabase.from('discord_staff_leave_requests').update({status:'WITHDRAWN',reviewed_by:i.user.id,reviewed_at:new Date().toISOString()}).eq('id',id).eq('guild_id',i.guildId).eq('discord_user_id',i.user.id).eq('status','PENDING').select('id').maybeSingle();
+    if(error) throw error;
+    if(!data) return i.reply({content:'That request is no longer pending or does not belong to you.',ephemeral:true});
+    await supabase.from('discord_staff_records').insert({guild_id:i.guildId,discord_user_id:i.user.id,action:'LEAVE_WITHDRAWN',details:{request_id:id},actor_id:i.user.id});
+    return i.reply({content:'Your pending leave request has been withdrawn. The record remains in your history.',ephemeral:true});
+  }
+  if(i.isModalSubmit()&&i.customId==='sc_loa_request_modal') {
+    await i.deferReply({ephemeral:true});
+    const starts=new Date(i.fields.getTextInputValue('starts_at').trim());
+    const endsRaw=i.fields.getTextInputValue('ends_at').trim();
+    const ends=endsRaw?new Date(endsRaw):null;
+    const reason=clean(i.fields.getTextInputValue('reason'),700);
+    if(!Number.isFinite(starts.getTime())||starts.getTime()<Date.now()-60000||(endsRaw&&(!ends||!Number.isFinite(ends.getTime())||ends<=starts))) return i.editReply({content:'Those dates are invalid. Use ISO date/time including timezone, and ensure the return date is after the start.'});
+    const {data:active,error:activeError}=await supabase.from('discord_staff_leave_requests').select('id').eq('guild_id',i.guildId).eq('discord_user_id',i.user.id).eq('status','PENDING').limit(1);
+    if(activeError) throw activeError;
+    if(active?.length) return i.editReply({content:'You already have a pending request: '+active[0].id+'.'});
+    const {data,error}=await supabase.from('discord_staff_leave_requests').insert({guild_id:i.guildId,discord_user_id:i.user.id,starts_at:starts.toISOString(),ends_at:ends?.toISOString()||null,reason}).select('id,guild_id,discord_user_id,starts_at,ends_at,reason,status,created_at').single();
+    if(error) throw error;
+    try {
+      await sendLOAReviewCard(data);
+      await supabase.from('discord_staff_records').insert({guild_id:i.guildId,discord_user_id:i.user.id,action:'LEAVE_SUBMITTED',details:{request_id:data.id,starts_at:data.starts_at,ends_at:data.ends_at},actor_id:i.user.id});
+      return i.editReply({content:'Your request has been submitted to management. Request ID: '+data.id+'. You can track it using My requests.'});
+    } catch(e) {
+      logError('LOA review card delivery',e);
+      return i.editReply({content:'Your request was saved, but the review queue could not be notified. Please contact management and provide request ID: '+data.id+'.'});
+    }
+  }
+  if(i.isButton()&&i.customId.startsWith('sc_loa_review_')) {
+    const parts=i.customId.split('_');
+    const action=parts[3], id=parts.slice(4).join('_');
+    const settings=await getSettings(i.guildId);
+    if(!isLOAReviewer(i,settings)) return i.reply({content:'Only authorised LOA reviewers can use these controls.',ephemeral:true});
+    const {data:row,error}=await supabase.from('discord_staff_leave_requests').select('id,guild_id,discord_user_id,starts_at,ends_at,reason,status,created_at').eq('id',id).eq('guild_id',i.guildId).maybeSingle();
+    if(error) throw error;
+    if(!row) return i.reply({content:'Leave request not found.',ephemeral:true});
+    if(action==='history') {
+      const {data:records,error:historyError}=await supabase.from('discord_staff_records').select('action,details,actor_id,created_at').eq('guild_id',i.guildId).eq('discord_user_id',row.discord_user_id).order('created_at',{ascending:false}).limit(15);
+      if(historyError) throw historyError;
+      const body=(records||[]).filter(x=>String(x.action).startsWith('LEAVE_')).map(x=>'**'+x.action+'** • <t:'+Math.floor(new Date(x.created_at).getTime()/1000)+':R>\nBy <@'+(x.actor_id||'0')+'> • '+clean(JSON.stringify(x.details||{}),220)).join('\n\n')||'No previous leave history.';
+      return i.reply({embeds:[embed('Staff leave history • <@'+row.discord_user_id+'>',body,0x263b57)],ephemeral:true});
+    }
+    if(action==='note'||action==='info') {
+      const modal=new ModalBuilder().setCustomId('sc_loa_'+action+'_modal_'+id).setTitle(action==='note'?'Private internal note':'Request more information');
+      modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('text').setLabel(action==='note'?'Internal note (reviewers only)':'Question for the applicant').setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(900)));
+      return i.showModal(modal);
+    }
+    if(!['approve','decline'].includes(action)) return i.reply({content:'Unknown LOA action.',ephemeral:true});
+    if(row.status!=='PENDING') return i.reply({content:'This request is already '+row.status+'.',ephemeral:true});
+    const status=action==='approve'?'APPROVED':'DECLINED';
+    const {data:updated,error:updateError}=await supabase.from('discord_staff_leave_requests').update({status,reviewed_by:i.user.id,reviewed_at:new Date().toISOString()}).eq('id',id).eq('guild_id',i.guildId).eq('status','PENDING').select('id').maybeSingle();
+    if(updateError) throw updateError;
+    if(!updated) return i.reply({content:'Another reviewer has already processed this request.',ephemeral:true});
+    await supabase.from('discord_staff_records').insert({guild_id:i.guildId,discord_user_id:row.discord_user_id,action:'LEAVE_'+status,details:{request_id:id},actor_id:i.user.id});
+    const user=await client.users.fetch(row.discord_user_id).catch(()=>null);
+    if(user) await user.send('Your SolaceCore staff leave request ('+id+') was '+status.toLowerCase()+'. Reviewed by '+i.user.tag+'.').catch(()=>{});
+    const revised=EmbedBuilder.from(i.message.embeds[0]).setTitle('🗓️ Staff leave request • '+status).setDescription((i.message.embeds[0].description||'')+'\n\n**Decision:** '+status+' by <@'+i.user.id+'>');
+    await i.message.edit({embeds:[revised],components:[],allowedMentions:{parse:[]}});
+    return i.reply({content:'Leave request '+status.toLowerCase()+'. Applicant notification attempted and audit record saved.',ephemeral:true});
+  }
+  if(i.isModalSubmit()&&(i.customId.startsWith('sc_loa_note_modal_')||i.customId.startsWith('sc_loa_info_modal_'))) {
+    const isNote=i.customId.startsWith('sc_loa_note_modal_');
+    const id=i.customId.slice(isNote?'sc_loa_note_modal_'.length:'sc_loa_info_modal_'.length);
+    const settings=await getSettings(i.guildId);
+    if(!isLOAReviewer(i,settings)) return i.reply({content:'Only authorised LOA reviewers can use this form.',ephemeral:true});
+    const textValue=clean(i.fields.getTextInputValue('text'),900);
+    const {data:row,error}=await supabase.from('discord_staff_leave_requests').select('id,discord_user_id,status').eq('id',id).eq('guild_id',i.guildId).maybeSingle();
+    if(error) throw error;
+    if(!row) return i.reply({content:'Leave request not found.',ephemeral:true});
+    if(isNote) {
+      const {error:recordError}=await supabase.from('discord_staff_records').insert({guild_id:i.guildId,discord_user_id:row.discord_user_id,action:'LEAVE_INTERNAL_NOTE',details:{request_id:id,note:textValue},actor_id:i.user.id});
+      if(recordError) throw recordError;
+      return i.reply({content:'Internal note saved to the staff audit history. It was not sent to the applicant.',ephemeral:true});
+    }
+    const user=await client.users.fetch(row.discord_user_id).catch(()=>null);
+    if(!user) return i.reply({content:'Could not DM the applicant. Ask them to enable DMs or contact them through staff channels.',ephemeral:true});
+    await user.send('Management needs more information about your SolaceCore leave request '+id+':\n\n'+textValue).catch(()=>null);
+    await supabase.from('discord_staff_records').insert({guild_id:i.guildId,discord_user_id:row.discord_user_id,action:'LEAVE_INFO_REQUESTED',details:{request_id:id,question:textValue},actor_id:i.user.id});
+    return i.reply({content:'Information request sent privately to the applicant.',ephemeral:true});
+  }
+  return false;
+}
+
+async function handleLOAInteraction(i) {
+  if(i.isButton()&&i.customId==='sc_loa_request') {
+    const settings=await getSettings(i.guildId);
+    const allowed=[...STAFF_LOA_ROLE_IDS,...Object.values(settings.roles||{}).filter(Boolean)];
+    if(!i.member?.roles?.cache?.some(r=>allowed.includes(r.id))&&!i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) return i.reply({content:'Only current SolaceCore staff can request leave.',ephemeral:true});
+    const {data:active,error}=await supabase.from('discord_staff_leave_requests').select('id,status').eq('guild_id',i.guildId).eq('discord_user_id',i.user.id).eq('status','PENDING').limit(1);
+    if(error) throw error;
+    if(active?.length) return i.reply({content:'You already have a pending leave request: '+active[0].id+'. Check My requests for details.',ephemeral:true});
+    const modal=new ModalBuilder().setCustomId('sc_loa_request_modal').setTitle('Submit a staff leave request');
+    modal.addComponents(
+      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('starts_at').setLabel('Start date & time (include timezone)').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(80).setPlaceholder('2027-01-02T09:00:00+05:30')),
+      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('ends_at').setLabel('Return date & time (optional)').setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(80).setPlaceholder('2027-01-05T09:00:00+05:30')),
+      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('reason').setLabel('Reason (avoid sensitive personal details)').setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(700))
+    );
+    return i.showModal(modal);
+  }
+  if(i.isButton()&&i.customId==='sc_loa_mine') {
+    const {data,error}=await supabase.from('discord_staff_leave_requests').select('id,starts_at,ends_at,reason,status,created_at,reviewed_at').eq('guild_id',i.guildId).eq('discord_user_id',i.user.id).order('created_at',{ascending:false}).limit(8);
+    if(error) throw error;
+    if(!data?.length) return i.reply({content:'You have no leave requests yet. Use Request leave to submit one.',ephemeral:true});
+    const body=data.map((r,n)=>'**'+(n+1)+'. '+r.status+'** • '+r.id+'\nStart: <t:'+Math.floor(new Date(r.starts_at).getTime()/1000)+':F>\nEnd: '+(r.ends_at?'<t:'+Math.floor(new Date(r.ends_at).getTime()/1000)+':F>':'Not specified')+'\nReason: '+clean(r.reason,180)+(r.reviewed_at?'\nReviewed: <t:'+Math.floor(new Date(r.reviewed_at).getTime()/1000)+':R>':'')).join('\n\n');
+    const pending=data.find(r=>r.status==='PENDING');
+    const components=pending?[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sc_loa_withdraw_'+pending.id).setLabel('Withdraw pending request').setStyle(ButtonStyle.Danger))]:[];
+    return i.reply({embeds:[embed('Your staff leave requests',body,0x263b57)],components,ephemeral:true});
+  }
+  if(i.isButton()&&i.customId==='sc_loa_policy') {
+    return i.reply({embeds:[embed('Staff leave • Guidelines',
+      '**Before submitting**\n• Submit as early as reasonably possible.\n• Include a timezone in both dates.\n• Use a clear, concise reason; sensitive details are not needed.\n• If your return date changes, contact management.\n\n**Review process**\n• Management may approve, decline or request clarification.\n• A request remains pending until a decision is recorded.\n• You will receive a private Discord notification when reviewed.\n• Do not assume leave is approved until you receive confirmation.\n\n**Privacy**\nOnly staff and authorised reviewers can access the LOA portal and review queue. Internal notes are restricted to reviewers.',0x263b57)],ephemeral:true});
+  }
+  if(i.isButton()&&i.customId.startsWith('sc_loa_withdraw_')) {
+    const id=i.customId.slice('sc_loa_withdraw_'.length);
+    const {data,error}=await supabase.from('discord_staff_leave_requests').update({status:'WITHDRAWN',reviewed_by:i.user.id,reviewed_at:new Date().toISOString()}).eq('id',id).eq('guild_id',i.guildId).eq('discord_user_id',i.user.id).eq('status','PENDING').select('id').maybeSingle();
+    if(error) throw error;
+    if(!data) return i.reply({content:'That request is no longer pending or does not belong to you.',ephemeral:true});
+    await supabase.from('discord_staff_records').insert({guild_id:i.guildId,discord_user_id:i.user.id,action:'LEAVE_WITHDRAWN',details:{request_id:id},actor_id:i.user.id});
+    return i.reply({content:'Your pending leave request has been withdrawn. The record remains in your history.',ephemeral:true});
+  }
+  if(i.isModalSubmit()&&i.customId==='sc_loa_request_modal') {
+    await i.deferReply({ephemeral:true});
+    const starts=new Date(i.fields.getTextInputValue('starts_at').trim());
+    const endsRaw=i.fields.getTextInputValue('ends_at').trim();
+    const ends=endsRaw?new Date(endsRaw):null;
+    const reason=clean(i.fields.getTextInputValue('reason'),700);
+    if(!Number.isFinite(starts.getTime())||starts.getTime()<Date.now()-60000||(endsRaw&&(!ends||!Number.isFinite(ends.getTime())||ends<=starts))) return i.editReply({content:'Those dates are invalid. Use ISO date/time including timezone, and ensure the return date is after the start.'});
+    const {data:active,error:activeError}=await supabase.from('discord_staff_leave_requests').select('id').eq('guild_id',i.guildId).eq('discord_user_id',i.user.id).eq('status','PENDING').limit(1);
+    if(activeError) throw activeError;
+    if(active?.length) return i.editReply({content:'You already have a pending request: '+active[0].id+'.'});
+    const {data,error}=await supabase.from('discord_staff_leave_requests').insert({guild_id:i.guildId,discord_user_id:i.user.id,starts_at:starts.toISOString(),ends_at:ends?.toISOString()||null,reason}).select('id,guild_id,discord_user_id,starts_at,ends_at,reason,status,created_at').single();
+    if(error) throw error;
+    try {
+      await sendLOAReviewCard(data);
+      await supabase.from('discord_staff_records').insert({guild_id:i.guildId,discord_user_id:i.user.id,action:'LEAVE_SUBMITTED',details:{request_id:data.id,starts_at:data.starts_at,ends_at:data.ends_at},actor_id:i.user.id});
+      return i.editReply({content:'Your request has been submitted to management. Request ID: '+data.id+'. You can track it using My requests.'});
+    } catch(e) {
+      logError('LOA review card delivery',e);
+      return i.editReply({content:'Your request was saved, but the review queue could not be notified. Please contact management and provide request ID: '+data.id+'.'});
+    }
+  }
+  if(i.isButton()&&i.customId.startsWith('sc_loa_review_')) {
+    const parts=i.customId.split('_');
+    const action=parts[3], id=parts.slice(4).join('_');
+    const settings=await getSettings(i.guildId);
+    if(!isLOAReviewer(i,settings)) return i.reply({content:'Only authorised LOA reviewers can use these controls.',ephemeral:true});
+    const {data:row,error}=await supabase.from('discord_staff_leave_requests').select('id,guild_id,discord_user_id,starts_at,ends_at,reason,status,created_at').eq('id',id).eq('guild_id',i.guildId).maybeSingle();
+    if(error) throw error;
+    if(!row) return i.reply({content:'Leave request not found.',ephemeral:true});
+    if(action==='history') {
+      const {data:records,error:historyError}=await supabase.from('discord_staff_records').select('action,details,actor_id,created_at').eq('guild_id',i.guildId).eq('discord_user_id',row.discord_user_id).order('created_at',{ascending:false}).limit(15);
+      if(historyError) throw historyError;
+      const body=(records||[]).filter(x=>String(x.action).startsWith('LEAVE_')).map(x=>'**'+x.action+'** • <t:'+Math.floor(new Date(x.created_at).getTime()/1000)+':R>\nBy <@'+(x.actor_id||'0')+'> • '+clean(JSON.stringify(x.details||{}),220)).join('\n\n')||'No previous leave history.';
+      return i.reply({embeds:[embed('Staff leave history • <@'+row.discord_user_id+'>',body,0x263b57)],ephemeral:true});
+    }
+    if(action==='note'||action==='info') {
+      const modal=new ModalBuilder().setCustomId('sc_loa_'+action+'_modal_'+id).setTitle(action==='note'?'Private internal note':'Request more information');
+      modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('text').setLabel(action==='note'?'Internal note (reviewers only)':'Question for the applicant').setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(900)));
+      return i.showModal(modal);
+    }
+    if(!['approve','decline'].includes(action)) return i.reply({content:'Unknown LOA action.',ephemeral:true});
+    if(row.status!=='PENDING') return i.reply({content:'This request is already '+row.status+'.',ephemeral:true});
+    const status=action==='approve'?'APPROVED':'DECLINED';
+    const {data:updated,error:updateError}=await supabase.from('discord_staff_leave_requests').update({status,reviewed_by:i.user.id,reviewed_at:new Date().toISOString()}).eq('id',id).eq('guild_id',i.guildId).eq('status','PENDING').select('id').maybeSingle();
+    if(updateError) throw updateError;
+    if(!updated) return i.reply({content:'Another reviewer has already processed this request.',ephemeral:true});
+    await supabase.from('discord_staff_records').insert({guild_id:i.guildId,discord_user_id:row.discord_user_id,action:'LEAVE_'+status,details:{request_id:id},actor_id:i.user.id});
+    const user=await client.users.fetch(row.discord_user_id).catch(()=>null);
+    if(user) await user.send('Your SolaceCore staff leave request ('+id+') was '+status.toLowerCase()+'. Reviewed by '+i.user.tag+'.').catch(()=>{});
+    const revised=EmbedBuilder.from(i.message.embeds[0]).setTitle('🗓️ Staff leave request • '+status).setDescription((i.message.embeds[0].description||'')+'\n\n**Decision:** '+status+' by <@'+i.user.id+'>');
+    await i.message.edit({embeds:[revised],components:[],allowedMentions:{parse:[]}});
+    return i.reply({content:'Leave request '+status.toLowerCase()+'. Applicant notification attempted and audit record saved.',ephemeral:true});
+  }
+  if(i.isModalSubmit()&&(i.customId.startsWith('sc_loa_note_modal_')||i.customId.startsWith('sc_loa_info_modal_'))) {
+    const isNote=i.customId.startsWith('sc_loa_note_modal_');
+    const id=i.customId.slice(isNote?'sc_loa_note_modal_'.length:'sc_loa_info_modal_'.length);
+    const settings=await getSettings(i.guildId);
+    if(!isLOAReviewer(i,settings)) return i.reply({content:'Only authorised LOA reviewers can use this form.',ephemeral:true});
+    const textValue=clean(i.fields.getTextInputValue('text'),900);
+    const {data:row,error}=await supabase.from('discord_staff_leave_requests').select('id,discord_user_id,status').eq('id',id).eq('guild_id',i.guildId).maybeSingle();
+    if(error) throw error;
+    if(!row) return i.reply({content:'Leave request not found.',ephemeral:true});
+    if(isNote) {
+      const {error:recordError}=await supabase.from('discord_staff_records').insert({guild_id:i.guildId,discord_user_id:row.discord_user_id,action:'LEAVE_INTERNAL_NOTE',details:{request_id:id,note:textValue},actor_id:i.user.id});
+      if(recordError) throw recordError;
+      return i.reply({content:'Internal note saved to the staff audit history. It was not sent to the applicant.',ephemeral:true});
+    }
+    const user=await client.users.fetch(row.discord_user_id).catch(()=>null);
+    if(!user) return i.reply({content:'Could not DM the applicant. Ask them to enable DMs or contact them through staff channels.',ephemeral:true});
+    await user.send('Management needs more information about your SolaceCore leave request '+id+':\n\n'+textValue).catch(()=>null);
+    await supabase.from('discord_staff_records').insert({guild_id:i.guildId,discord_user_id:row.discord_user_id,action:'LEAVE_INFO_REQUESTED',details:{request_id:id,question:textValue},actor_id:i.user.id});
+    return i.reply({content:'Information request sent privately to the applicant.',ephemeral:true});
+  }
+  return false;
+}
+
 async function handleInteraction(i) {
+  const loaHandled=await handleLOAInteraction(i);
+  if(loaHandled!==false) return loaHandled;
   if(i.isButton()&&i.customId.startsWith('sc_mod_history_')) {
     const caseId=i.customId.slice('sc_mod_history_'.length);
     const settings=await getSettings(i.guildId);
