@@ -156,7 +156,7 @@ export function installStaffQuotas(client,supabase,guildId,token,logError=()=>{}
         }
         if(!creditedMember) continue;
         const namedField=announcement.embeds.flatMap(e=>e.fields||[]).find(x=>/partner|server|community/i.test(x.name));
-        const partnerName=safe(namedField?.value||announcement.embeds.find(e=>e.title)?.title||announcement.content.split('\\n')[0]||'External partner',80);
+        const partnerName=safe(namedField?.value||announcement.embeds.find(e=>e.title)?.title||announcement.content.split('\n')[0]||'External partner',80);
         const url='https://discord.com/channels/'+guildId+'/'+announcement.channelId+'/'+announcement.id;
         const {error:externalError}=await supabase.from('discord_staff_quota_partnerships').upsert({
           guild_id:guildId,discord_user_id:creditedMember.id,partner_name:partnerName,
@@ -215,7 +215,7 @@ export function installStaffQuotas(client,supabase,guildId,token,logError=()=>{}
       current+=(current?'\n':'')+line;
     }
     if(current) chunks.push(current);
-    for(const body of chunks) await channel.send({content:'✦ **Weekly staff quota reminder**\\nEligible non-owner staff are individually mentioned below. Owners and Co-Owners are excluded.\\nChat tracking: <#1585716736467140640> and <#1576974959366901770>.\\nQualify with **20 messages + 1 verified partnership** or **50 messages**.\\n'+body,allowedMentions:{users:eligibleForReminder.map(x=>x.member.id)}});
+    for(const body of chunks) await channel.send({content:'✦ **Weekly staff quota reminder**\nEligible non-owner staff are individually mentioned below. Owners and Co-Owners are excluded.\nChat tracking: <#1585716736467140640> and <#1576974959366901770>.\nQualify with **20 messages + 1 verified partnership** or **50 messages**.\n'+body,allowedMentions:{users:eligibleForReminder.map(x=>x.member.id)}});
     const timestamp=new Date().toISOString();
     for(const x of eligibleForReminder) {
       const {error}=await supabase.from('discord_staff_quota_reminders').upsert({guild_id:guildId,discord_user_id:x.member.id,week_start:weekStart,last_reminded_at:timestamp,last_status:x.messages+':'+x.partnerships},{onConflict:'guild_id,discord_user_id,week_start'});
