@@ -60,9 +60,9 @@ export function installDevelopmentHub(client,supabase,guildId,logError=()=>{}) {
   return i.editReply({embeds:[card(title,body||'No matching records.')],allowedMentions:{parse:[]}});
  }
  async function syncPanels() {
-  await new Promise(resolve=>setTimeout(resolve,4000));
+  await new Promise(resolve=>setTimeout(resolve,15000));
   const guild=await client.guilds.fetch(guildId); await guild.channels.fetch();
-  for(const [key,title,description] of CHANNELS) {
+  let synced=0;\n  for(const [key,title,description] of CHANNELS) {
    const channel=guild.channels.cache.find(c=>c.type===ChannelType.GuildText&&c.name===key);
    if(!channel) { console.warn('[SolaceCore StaffOps] Missing channel '+key); continue; }
    const marker='solace-staff-operations-'+key+'-v1';
@@ -82,7 +82,7 @@ export function installDevelopmentHub(client,supabase,guildId,logError=()=>{}) {
    if(old) await old.edit({embeds:[panel],components:rows,allowedMentions:{parse:[]}});
    else await channel.send({embeds:[panel],components:rows,allowedMentions:{parse:[]}});
   }
-  console.log('[SolaceCore StaffOps] Six staff operations panels synced.');
+  console.log('[SolaceCore StaffOps] '+synced+'/'+CHANNELS.length+' staff operations panels synced.');
  }
  client.once('clientReady',()=>syncPanels().catch(e=>logError('staff operations panel sync',e)));
  client.on('interactionCreate',async i=>{
