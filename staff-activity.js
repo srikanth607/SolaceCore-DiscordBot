@@ -1,6 +1,8 @@
 import { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, PermissionFlagsBits } from 'discord.js';
 
 const CHANNEL_ID = '1588274574032637982';
+const STAFF_ROLE_ID = '1587776567449362512';
+const REMINDER_HOUR_IST = 9;
 const STAFF_ROLE_IDS = new Set(['1587776567449362512','1576974653933752453','1576974656840138863','1576974678776352848','1576974687240585347','1576974695645847573','1587750613263847445','1588221823055823080']);
 const OWNER_ROLE_IDS = new Set(['1576974641329868941','1576974650695491716']);
 const MARKER = 'solace-weekly-staff-checkin-v1';
@@ -55,12 +57,39 @@ export function installStaffActivity(client,supabase,guildId,logError=()=>{}) {
     if(existing) await existing.edit({embeds:[panel],components:[row],allowedMentions:{parse:[]}});
     else await channel.send({embeds:[panel],components:[row],allowedMentions:{parse:[]}});
   }
+  async function sendWeeklyReminder() {
+    const week = weekStartIST();
+    const parts = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',hourCycle:'h23'}).formatToParts(new Date());
+    const p = Object.fromEntries(parts.map(x=>[x.type,x.value]));
+    const today = p.year+'-'+p.month+'-'+p.day;
+    const weekday = new Date(today+'T00:00:00Z').getUTCDay();
+    if(weekday !== 1 || Number(p.hour) < REMINDER_HOUR_IST) return;
+    const since = new Date(week+'T00:00:00+05:30').toISOString();
+    const {data,error} = await supabase.from('discord_staff_records').select('id')
+      .eq('guild_id',guildId).eq('action','STAFF_ATTENDANCE_REMINDER').gte('created_at',since).limit(1);
+    if(error) throw error;
+    if(data?.length) return;
+    const channel = await client.channels.fetch(CHANNEL_ID).catch(()=>null);
+    if(!channel?.isTextBased()) throw new Error('Staff activity reminder channel is unavailable.');
+    await channel.send({
+      content:'<@&'+STAFF_ROLE_ID+'> ✦ **Weekly staff activity check-in is open!** Please use **Confirm Active** on the permanent panel below. Check in once this week. Owners and Co-Owners are exempt.',
+      allowedMentions:{roles:[STAFF_ROLE_ID]}
+    });
+    const {error:insertError} = await supabase.from('discord_staff_records').insert({
+      guild_id:guildId,discord_user_id:client.user.id,actor_id:client.user.id,
+      action:'STAFF_ATTENDANCE_REMINDER',details:{week_start:week,source:'weekly_staff_checkin_reminder'}
+    });
+    if(insertError) throw insertError;
+  }
   async function refresh() {
     const channel = await client.channels.fetch(CHANNEL_ID).catch(()=>null);
     if(!channel?.isTextBased()) throw new Error('Staff activity channel is unavailable.');
     await syncPanel(channel);
   }
-  client.once('clientReady',()=>refresh().catch(e=>logError('staff activity panel sync',e)));
+  client.once('clientReady',()=>{
+    refresh().catch(e=>logError('staff activity panel sync',e));
+    sendWeeklyReminder().catch(e=>logError('weekly staff activity reminder',e));
+  });
   client.on('interactionCreate',async i=>{
     if(!i.isButton()||!i.customId.startsWith('staffactivity_')) return;
     try {
@@ -94,4 +123,5 @@ export function installStaffActivity(client,supabase,guildId,logError=()=>{}) {
     }
   });
   setInterval(()=>refresh().catch(e=>logError('weekly staff check-in refresh',e)),15*60*1000);
+  setInterval(()=>sendWeeklyReminder().catch(e=>logError('weekly staff activity reminder',e)),60*60*1000);
 }
