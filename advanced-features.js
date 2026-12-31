@@ -63,6 +63,24 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
           }
         }
         console.log('[SolaceCore Advanced] Commands reconciled without bulk overwrite; '+updated+' updated, '+missing.length+' new command(s) awaiting Discord command-create quota reset.');
+        if(missing.length) {
+          const pending=new Set(missing);
+          const retryTimer=setInterval(async()=>{
+            try {
+              const latest=await rest.get(route);
+              const registered=new Set((latest||[]).map(x=>x.name));
+              const next=commands.find(command=>pending.has(command.name)&&!registered.has(command.name));
+              if(!next) { clearInterval(retryTimer); return; }
+              await rest.post(route,{body:next});
+              pending.delete(next.name);
+              console.log('[SolaceCore Advanced] Registered pending slash command /'+next.name+'; '+pending.size+' remaining.');
+              if(!pending.size) clearInterval(retryTimer);
+            } catch(retryError) {
+              logError('advanced command registration retry',retryError);
+            }
+          },15*60*1000);
+          retryTimer.unref?.();
+        }
         // Keep one persistent public partner application panel in the configured channel.
         try {
           // Applications live in the dedicated partner panel; accepted features use partnerChannelId.
