@@ -981,6 +981,53 @@ async function handleLOAInteraction(i) {
 async function handleInteraction(i) {
   const loaHandled=await handleLOAInteraction(i);
   if(loaHandled!==false) return loaHandled;
+  if(i.isButton()&&(i.customId.startsWith('sc_staff_demote_accept_')||i.customId.startsWith('sc_staff_demote_deny_'))) {
+    if(!i.member?.roles?.cache?.has('1576974641329868941')) return i.reply({content:'Only an Owner can accept or deny staff demotion requests. Co-Owners are not authorised for this review.',ephemeral:true});
+    const accepting=i.customId.startsWith('sc_staff_demote_accept_');
+    const recordId=i.customId.slice(accepting?'sc_staff_demote_accept_'.length:'sc_staff_demote_deny_'.length);
+    const {data:record,error}=await supabase.from('discord_staff_records').select('id,discord_user_id,action,details,actor_id').eq('id',recordId).eq('guild_id',i.guildId).maybeSingle();
+    if(error) throw error;
+    if(!record||record.action!=='DEMOTION_PENDING') return i.reply({content:'This demotion request is no longer pending or could not be found.',ephemeral:true});
+    const {data:claimed,error:claimError}=await supabase.from('discord_staff_records').update({action:'DEMOTION_PROCESSING'}).eq('id',recordId).eq('action','DEMOTION_PENDING').select('id').maybeSingle();
+    if(claimError) throw claimError;
+    if(!claimed) return i.reply({content:'Another Owner has already reviewed or is processing this request.',ephemeral:true});
+    const targetMember=await i.guild.members.fetch(record.discord_user_id).catch(()=>null);
+    const details=record.details||{};
+    if(accepting) {
+      const removeRole=i.guild.roles.cache.get(details.removed_role_id);
+      const addRole=i.guild.roles.cache.get(details.added_role_id);
+      if(!targetMember||!removeRole||!addRole||!targetMember.roles.cache.has(removeRole.id)||removeRole.managed||addRole.managed||removeRole.position>=i.guild.members.me.roles.highest.position||addRole.position>=i.guild.members.me.roles.highest.position) {
+        await supabase.from('discord_staff_records').update({action:'DEMOTION_PENDING'}).eq('id',recordId);
+        return i.reply({content:'The member or one of the selected roles is unavailable, or the bot cannot manage the roles. The request remains pending.',ephemeral:true});
+      }
+      try {
+        await targetMember.roles.remove(removeRole,'Owner-approved SolaceCore staff demotion');
+        try { await targetMember.roles.add(addRole,'Owner-approved SolaceCore staff demotion'); }
+        catch(error) { await targetMember.roles.add(removeRole,'Rollback failed Owner-approved demotion').catch(()=>{}); throw error; }
+      } catch(error) {
+        await supabase.from('discord_staff_records').update({action:'DEMOTION_PENDING'}).eq('id',recordId);
+        throw error;
+      }
+      const {error:updateError}=await supabase.from('discord_staff_records').update({action:'DEMOTION',actor_id:i.user.id,details:{...details,decision:'ACCEPTED',reviewed_by:i.user.id,reviewed_at:new Date().toISOString()}}).eq('id',recordId);
+      if(updateError) {
+        await targetMember.roles.remove(addRole,'Rollback unrecorded demotion').catch(()=>{});
+        await targetMember.roles.add(removeRole,'Rollback unrecorded demotion').catch(()=>{});
+        await supabase.from('discord_staff_records').update({action:'DEMOTION_PENDING'}).eq('id',recordId);
+        throw updateError;
+      }
+      await targetMember.send({embeds:[embed('SolaceCore • Demotion approved','An Owner approved the staff demotion. **Rank:** '+removeRole.name+' → '+addRole.name+'\n**Reason:** '+clean(details.reason||'Not provided',900),0xe0a13a)]}).catch(()=>{});
+    } else {
+      const {error:updateError}=await supabase.from('discord_staff_records').update({action:'DEMOTION_DENIED',actor_id:i.user.id,details:{...details,decision:'DENIED',reviewed_by:i.user.id,reviewed_at:new Date().toISOString()}}).eq('id',recordId);
+      if(updateError) {
+        await supabase.from('discord_staff_records').update({action:'DEMOTION_PENDING'}).eq('id',recordId);
+        throw updateError;
+      }
+      if(targetMember) await targetMember.send({embeds:[embed('SolaceCore • Demotion request denied','An Owner denied the demotion request. **Reason:** '+clean(details.reason||'Not provided',900),0x8b95a5)]}).catch(()=>{});
+    }
+    const decisionText=accepting?'✅ **ACCEPTED** by <@'+i.user.id+'>':'❌ **DENIED** by <@'+i.user.id+'>';
+    await i.message.edit({content:'**Owner review completed** • '+decisionText,components:[],allowedMentions:{parse:[]}}).catch(()=>{});
+    return i.reply({content:accepting?'Demotion approved and rank updated.':'Demotion request denied. No rank changes were made.',ephemeral:true});
+  }
   if(i.isButton()&&i.customId.startsWith('sc_mod_history_')) {
     const caseId=i.customId.slice('sc_mod_history_'.length);
     const settings=await getSettings(i.guildId);
@@ -2139,41 +2186,56 @@ Your application is private and only the designated application reviewers can ac
       if(!member.roles.cache.has('1587776567449362512')) return i.reply({content:'The selected member does not have the shared staff role.',ephemeral:true});
       if(member.id===i.user.id||member.roles.highest.position>=i.member.roles.highest.position) return i.reply({content:'You cannot apply staff discipline to yourself or someone at/equal to your highest role.',ephemeral:true});
       if(cmd==='staff-discipline-history') {
-        const {data,error}=await supabase.from('discord_staff_records').select('action,details,actor_id,created_at').eq('guild_id',i.guildId).eq('discord_user_id',target.id).in('action',['WARNING','STRIKE','DEMOTION']).order('created_at',{ascending:false}).limit(15);
+        const {data,error}=await supabase.from('discord_staff_records').select('action,details,actor_id,created_at').eq('guild_id',i.guildId).eq('discord_user_id',target.id).in('action',['WARNING','STRIKE','DEMOTION','DEMOTION_PENDING','DEMOTION_DENIED']).order('created_at',{ascending:false}).limit(15);
         if(error) throw error;
-        const body=(data||[]).map((x,n)=>'**'+(n+1)+'. '+x.action+'** • <t:'+Math.floor(new Date(x.created_at).getTime()/1000)+':R>\nBy <@'+x.actor_id+'> • '+clean(x.details?.reason||x.details?.notes||'No reason recorded',180)).join('\n\n')||'No warning, strike or demotion records found.';
+        const body=(data||[]).map((x,n)=>'**'+(n+1)+'. '+x.action.replaceAll('_',' ')+'** • <t:'+Math.floor(new Date(x.created_at).getTime()/1000)+':R>\nBy <@'+x.actor_id+'> • '+clean(x.details?.reason||x.details?.notes||'No reason recorded',180)).join('\n\n')||'No warning, strike or demotion records found.';
         return i.reply({embeds:[embed('Staff discipline history • '+target.username,body,0xe0a13a)],ephemeral:true});
       }
       const reason=clean(i.options.getString('reason'),900);
       const action=cmd==='staff-warning'?'WARNING':cmd==='staff-strike'?'STRIKE':'DEMOTION';
       let removedRole=null,addedRole=null;
+      const evidence=clean(i.options.getString('evidence')||'',500);
       if(cmd==='staff-demote') {
         removedRole=i.options.getRole('remove_role');
         addedRole=i.options.getRole('add_role');
         if(removedRole.id===addedRole.id) return i.reply({content:'Choose two different roles for a demotion.',ephemeral:true});
         if(!member.roles.cache.has(removedRole.id)) return i.reply({content:'The member does not currently have the selected role to remove.',ephemeral:true});
         if(removedRole.managed||addedRole.managed||removedRole.position>=i.guild.members.me.roles.highest.position||addedRole.position>=i.guild.members.me.roles.highest.position) return i.reply({content:'The bot cannot manage one of those roles. Check the bot role hierarchy.',ephemeral:true});
-        if(removedRole.position>=i.member.roles.highest.position||addedRole.position>=i.member.roles.highest.position) return i.reply({content:'You cannot change a role at or above your highest role.',ephemeral:true});
-        await member.roles.remove(removedRole,'SolaceCore staff demotion: '+reason);
-        try { await member.roles.add(addedRole,'SolaceCore staff demotion: '+reason); }
-        catch(error) { await member.roles.add(removedRole,'Rollback failed staff demotion').catch(()=>{}); throw error; }
+        if(removedRole.position>=i.member.roles.highest.position||addedRole.position>=i.member.roles.highest.position) return i.reply({content:'You cannot request a role change at or above your highest role.',ephemeral:true});
+        const {data:pending,error}=await supabase.from('discord_staff_records').insert({
+          guild_id:i.guildId,discord_user_id:target.id,action:'DEMOTION_PENDING',
+          details:{reason,evidence,removed_role_id:removedRole.id,added_role_id:addedRole.id,requested_by:i.user.id},
+          actor_id:i.user.id
+        }).select('id').single();
+        if(error) throw error;
+        const reviewChannel=await i.guild.channels.fetch('1588256795304919241').catch(()=>null);
+        if(!reviewChannel?.isTextBased()) {
+          await supabase.from('discord_staff_records').delete().eq('id',pending.id);
+          return i.reply({content:'The existing Staff Desk channel is unavailable. No demotion request was saved.',ephemeral:true});
+        }
+        const row=new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setCustomId('sc_staff_demote_accept_'+pending.id).setLabel('Accept demotion').setEmoji('✅').setStyle(ButtonStyle.Success),
+          new ButtonBuilder().setCustomId('sc_staff_demote_deny_'+pending.id).setLabel('Deny request').setEmoji('✖️').setStyle(ButtonStyle.Danger)
+        );
+        const reviewMessage=await reviewChannel.send({
+          content:'<@&1576974641329868941> **Owner review required**',
+          embeds:[embed('Staff demotion • Pending Owner review','**Member:** <@'+target.id+'>\n**Requested by:** <@'+i.user.id+'>\n**Current rank:** '+removedRole.name+'\n**Proposed rank:** '+addedRole.name+'\n**Reason:** '+reason+(evidence?'\n**Evidence:** '+evidence:'')+'\n\nNo role changes have been made. Only an Owner can accept or deny this request.',0xe0a13a)],
+          components:[row],
+          allowedMentions:{roles:['1576974641329868941'],users:[target.id,i.user.id]}
+        });
+        await supabase.from('discord_staff_records').update({details:{reason,evidence,removed_role_id:removedRole.id,added_role_id:addedRole.id,requested_by:i.user.id,review_channel_id:reviewChannel.id,review_message_id:reviewMessage.id}}).eq('id',pending.id);
+        await target.send({embeds:[embed('SolaceCore • Demotion review requested','A demotion request has been submitted for Owner review. **No rank change has been made.**\n**Reason:** '+reason,0xe0a13a)]}).catch(()=>{});
+        return i.reply({content:'Demotion request submitted to the Owner review queue in #staff-desk. No role changes have been made.',ephemeral:true});
       }
-      const evidence=clean(i.options.getString('evidence')||'',500);
       const {error}=await supabase.from('discord_staff_records').insert({
         guild_id:i.guildId,discord_user_id:target.id,action,
-        details:{reason,evidence,removed_role_id:removedRole?.id||null,added_role_id:addedRole?.id||null},
+        details:{reason,evidence},
         actor_id:i.user.id
       });
-      if(error) {
-        if(removedRole&&addedRole) {
-          await member.roles.remove(addedRole,'Rollback unrecorded staff demotion').catch(()=>{});
-          await member.roles.add(removedRole,'Rollback unrecorded staff demotion').catch(()=>{});
-        }
-        throw error;
-      }
-      const notice=cmd==='staff-warning'?'formal warning':cmd==='staff-strike'?'formal strike':'staff demotion';
-      await target.send({embeds:[embed('SolaceCore • Staff '+notice,'**Action:** '+action+'\n**Reason:** '+reason+(evidence?'\n**Evidence:** '+evidence:'')+(removedRole?'\n**Rank change:** '+removedRole.name+' → '+addedRole.name:''),0xe0a13a)]}).catch(()=>{});
-      return i.reply({content:'Recorded **'+action+'** for '+target+'.'+(removedRole?' Rank updated: **'+removedRole.name+' → '+addedRole.name+'**.':''),ephemeral:true});
+      if(error) throw error;
+      const notice=cmd==='staff-warning'?'formal warning':'formal strike';
+      await target.send({embeds:[embed('SolaceCore • Staff '+notice,'**Action:** '+action+'\n**Reason:** '+reason+(evidence?'\n**Evidence:** '+evidence:''),0xe0a13a)]}).catch(()=>{});
+      return i.reply({content:'Recorded **'+action+'** for '+target+'.',ephemeral:true});
     }
     if(cmd==='staff-action'||cmd==='staff-record') {
       const target=i.options.getUser('member'), action=i.options.getString('action'), details=clean(i.options.getString('details'),1000);
