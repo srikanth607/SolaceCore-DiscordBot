@@ -395,9 +395,11 @@ async function setupGuild(interaction) {
   await saveSettings(settings,interaction.user.id);
   const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('solace_ticket_open').setLabel('Open a Support Ticket').setStyle(ButtonStyle.Primary).setEmoji('🎫'));
   const ticketChannel=await guild.channels.fetch(channels.tickets);
-  const recent=await ticketChannel.messages.fetch({limit:50}).catch(()=>new Map());
-  const panelExists=[...recent.values()].some(m=>m.author.id===client.user.id&&m.components.some(r=>r.components.some(b=>b.customId==='solace_ticket_open')));
-  if(!panelExists) await ticketChannel.send({embeds:[embed('SolaceCore Support','Need help? Click below to open a private support ticket.')],components:[row]});
+  const recent=await ticketChannel.messages.fetch({limit:100}).catch(()=>new Map());
+  const existing=[...recent.values()].find(m=>m.author.id===client.user.id&&m.components.some(r=>r.components.some(b=>b.customId==='solace_ticket_open')));
+  const ticketPanelPayload={embeds:[embed('SolaceCore Support','Need help? Click below to open a private support ticket.')],components:[row],allowedMentions:{parse:[]}};
+  if(existing) await existing.edit(ticketPanelPayload);
+  else await ticketChannel.send(ticketPanelPayload);
   const previousSettings=await getSettings(interaction.guildId);
   if(!previousSettings.setupCompletedAt) {
     const announce=await guild.channels.fetch(channels.announcements);
@@ -1700,8 +1702,19 @@ Your completed application goes to the private staff review channel. Shortlisted
       settings.verificationRoleId=role.id;
       await saveSettings(settings,i.user.id,i.guildId);
       const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('solace_verify').setLabel('Verify Me').setStyle(ButtonStyle.Success).setEmoji(solaceCustomEmoji(['verify','check','tick'],8,'✅')));
-      await channel.send({embeds:[embed('🔐 SolaceCore Member Verification','Welcome to SolaceCore! Press **Verify Me** below to receive the verified-member role and unlock the community.',0x67d5ff)],components:[row]});
-      return i.reply({content:'Verification panel posted in '+channel+'. Verified role: '+role+'.',ephemeral:true});
+      const marker='solacecore-verification-panel-v1';
+      const panel=embed('🔐 SolaceCore Member Verification','Welcome to SolaceCore! Press **Verify Me** below to receive the verified-member role and unlock the community.',0x67d5ff).setFooter({text:'SolaceCore • '+marker});
+      const recent=await channel.messages.fetch({limit:100});
+      let existing=settings.verificationPanelMessageId?await channel.messages.fetch(settings.verificationPanelMessageId).catch(()=>null):null;
+      if(existing?.author?.id!==client.user.id) existing=null;
+      const matches=[...recent.values()].filter(m=>m.author.id===client.user.id&&(m.embeds.some(e=>e.footer?.text?.includes(marker))||m.components.some(r=>r.components.some(b=>b.customId==='solace_verify'))));
+      if(!existing) existing=matches.shift()||null;
+      const payload={embeds:[panel],components:[row],allowedMentions:{parse:[]}};
+      if(existing) await existing.edit(payload); else existing=await channel.send(payload);
+      for(const duplicate of matches) if(duplicate.id!==existing.id) await duplicate.delete().catch(()=>{});
+      settings.verificationPanelMessageId=existing.id;
+      await saveSettings(settings,i.user.id,i.guildId);
+      return i.reply({content:'Verification panel updated in '+channel+'. Verified role: '+role+'.',ephemeral:true});
     }
     if(cmd==='links') {
       const links=[
@@ -1765,11 +1778,13 @@ Your application is private and only the designated application reviewers can ac
         new ButtonBuilder().setCustomId('sc_staff_apply_guidelines').setLabel('Guidelines & Process').setStyle(ButtonStyle.Secondary).setEmoji('📋')
       )];
       const recent=await channel.messages.fetch({limit:100});
-      const matches=[...recent.values()].filter(m=>m.author.id===client.user.id&&m.embeds.some(e=>(e.footer?.text||'').includes('solacecore-staff-application-panel-v2')||e.title?.includes('Staff Applications')));
-      if(matches.length) {
-        await matches[0].edit({embeds:[panel],components:rows,allowedMentions:{parse:[]}});
-        for(const duplicate of matches.slice(1)) await duplicate.delete().catch(()=>{});
-      } else await channel.send({embeds:[panel,categoryEmbed],components:rows,allowedMentions:{parse:[]}});
+      const marker='solacecore-staff-application-panel-v5';
+      panel.setFooter({text:'SolaceCore • Staff Applications • '+marker});
+      const matches=[...recent.values()].filter(m=>m.author.id===client.user.id&&(m.embeds.some(e=>(e.footer?.text||'').includes('solacecore-staff-application-panel-')||e.title?.includes('Staff Applications'))||m.components.some(r=>r.components.some(b=>b.customId==='sc_staff_apply_open'))));
+      const existing=matches.shift();
+      const payload={embeds:[panel,categoryEmbed],components:rows,allowedMentions:{parse:[]}};
+      if(existing) await existing.edit(payload); else await channel.send(payload);
+      for(const duplicate of matches) await duplicate.delete().catch(()=>{});
       return i.reply({content:'Staff application panel updated in '+channel+'.'+(reviewChannel?' Private reviews will go to '+reviewChannel+'.':' The existing private review-channel setting was kept.')+' The panel now includes clearer eligibility, application questions, guidelines and staff review controls.',ephemeral:true});
     }
     if(cmd==='apply') {
@@ -2306,7 +2321,7 @@ async function ensureStaffPanelCategory() {
   const hub=await guild.channels.fetch(settings.staffControlChannelId);
   const recent=await hub.messages.fetch({limit:50});
   const marker='solacecore-staff-control-panel-v1';
-  const existing=[...recent.values()].find(m=>m.author.id===client.user.id&&m.embeds.some(e=>e.footer?.text?.includes(marker)||e.description?.includes(app.id)));
+  const existing=[...recent.values()].find(m=>m.author.id===client.user.id&&m.embeds.some(e=>e.footer?.text?.includes(marker)||e.title==='SolaceCore • Staff Control Centre'));
   const panel=embed('SolaceCore • Staff Control Centre',
     '**Private staff workspace**\n\n'+
     '• **Staff applications:** review new staff applications in <#'+settings.staffApplicationsChannelId+'>.\n'+
@@ -2387,10 +2402,11 @@ async function ensurePartnerApplicationPanel() {
     new ButtonBuilder().setCustomId('sc_partner_apply_info').setLabel('Apply to Partner').setEmoji('🤝').setStyle(ButtonStyle.Primary)
   );
   const recent=await channel.messages.fetch({limit:100});
-  const matches=[...recent.values()].filter(m=>m.author.id===client.user.id&&m.embeds.some(e=>e.footer?.text?.includes(marker)));
+  const matches=[...recent.values()].filter(m=>m.author.id===client.user.id&&(m.embeds.some(e=>e.footer?.text?.includes(marker))||m.components.some(r=>r.components.some(b=>b.customId==='sc_partner_apply_info'))));
   const existing=matches.shift();
-  if(existing) await existing.edit({embeds:[panel],components:[row],allowedMentions:{parse:[]}});
-  else await channel.send({embeds:[panel],components:[row],allowedMentions:{parse:[]}});
+  const payload={embeds:[panel],components:[row],allowedMentions:{parse:[]}};
+  if(existing) await existing.edit(payload);
+  else await channel.send(payload);
   for(const duplicate of matches) await duplicate.delete().catch(()=>{});
   console.log('[SolaceCore Discord] Partner application panel auto-posted/updated in #'+channel.name+' ('+channelId+'); one persistent panel is active.');
 }
