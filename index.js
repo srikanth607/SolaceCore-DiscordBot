@@ -2166,6 +2166,7 @@ async function ensureStaffPanelCategory() {
     settings[definition.key]=channel.id;
   }
   await saveSettings(settings,client.user.id,guildId);
+  console.log('[SolaceCore Discord] Team role channel permissions synced for '+teamRoleOverwrites.length+'/'+Object.keys(teamRoleIds).length+' category roles in staff coordination; application-review access remains limited to reviewer roles.');
   const hub=await guild.channels.fetch(settings.staffControlChannelId);
   const recent=await hub.messages.fetch({limit:50});
   const marker='solacecore-staff-control-panel-v1';
