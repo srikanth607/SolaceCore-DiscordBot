@@ -2229,6 +2229,10 @@ async function ensurePartnerApplicationPanel() {
 async function ensureStaffApplicationPanel() {
   const channelId='1587777697864491008';
   const marker='solacecore-staff-application-panel-v7';
+  const channel=await client.channels.fetch(channelId).catch(()=>null);
+  if(!channel||!channel.isTextBased()||!channel.guild||channel.guild.id!==guildId) throw new Error('Staff application panel destination '+channelId+' is missing, not a text channel, or belongs to another server.');
+  const permissions=channel.permissionsFor(client.user);
+  if(!permissions?.has(PermissionFlagsBits.ViewChannel)||!permissions?.has(PermissionFlagsBits.SendMessages)||!permissions?.has(PermissionFlagsBits.EmbedLinks)) throw new Error('Bot needs View Channel, Send Messages, and Embed Links in staff application panel channel '+channelId+'.');
   const panel=embed('✦ SOLACECORE • STAFF RECRUITMENT',
     '╭・**BUILD THE COMMUNITY. SHAPE THE EXPERIENCE.**\n'+
     '│ We are opening applications across the SolaceCore network. Bring your skills, ideas and reliability — there is a place for people who want to contribute.\n'+
@@ -2250,7 +2254,7 @@ async function ensureStaffApplicationPanel() {
   const matches=[...recent.values()].filter(m=>m.author.id===client.user.id&&m.embeds.some(e=>e.footer?.text?.includes(marker)));
   const existing=matches.shift();
   if(existing) await existing.edit({embeds:[panel,categoryEmbed],components:rows,allowedMentions:{parse:[]}});
-  else await channel.send({embeds:[panel],components:rows,allowedMentions:{parse:[]}});
+  else await channel.send({embeds:[panel,categoryEmbed],components:rows,allowedMentions:{parse:[]}});
   for(const duplicate of matches) await duplicate.delete().catch(()=>{});
   console.log('[SolaceCore Discord] Staff application panel auto-posted/updated in #'+channel.name+' ('+channelId+'); one persistent panel is active.');
 }
