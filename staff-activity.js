@@ -47,7 +47,7 @@ export function installStaffActivity(client,supabase,guildId,logError=()=>{}) {
     const pending=members.filter(m=>!checked.has(m.id));
     const description=[
       '**WEEKLY STAFF ACTIVITY COMMAND CENTRE**',
-      launched?'Confirm your availability once each week using the button below.':'<t:1799029800:F> · Check-ins open on launch day.',
+      launched?'Confirm your availability once each week using the button below.':'**Launches:** Monday, 4 January 2027 at 12:00 AM IST.',
       '',
       '**This week** · '+week+' (India Standard Time)',
       '**Confirmed** · '+checked.size+' / '+members.length,
