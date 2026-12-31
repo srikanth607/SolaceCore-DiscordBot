@@ -43,8 +43,8 @@ export function installDevelopmentHub(client,supabase,guildId,logError=()=>{}) {
    title='Moderation • '+action;
    body=lineList(rows,x=>'#'+String(x.id).slice(0,8)+' • '+(x.target_user_id?'<@'+x.target_user_id+'>':safe(x.target_tag,35))+' • '+safe(x.action,25)+' • '+safe(x.status,18)+' • '+safe(x.reason,75));
   } else if(action==='reports') {
-   const rows=await get('reports','id,player,category,details,status,created_at',30);
-   title='Community Reports'; body=lineList(rows,x=>'**'+safe(x.player,35)+'** • '+safe(x.category,30)+' • '+safe(x.status,18)+' • '+safe(x.details,80));
+   const rows=await get('discord_moderation_cases','id,target_user_id,target_tag,action,reason,status,created_at',30);
+   title='Moderation Report Queue'; body=lineList(rows,x=>'#'+String(x.id).slice(0,8)+' • '+(x.target_user_id?'<@'+x.target_user_id+'>':safe(x.target_tag,35))+' • '+safe(x.action,25)+' • '+safe(x.status,18)+' • '+safe(x.reason,75));
   } else if(['notes','activity'].includes(action)) {
    const rows=await get('discord_staff_records','id,discord_user_id,action,details,actor_id,created_at',30);
    title=action==='notes'?'Staff Notes':'Recent Staff Activity';
