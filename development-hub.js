@@ -87,23 +87,13 @@ export function installDevelopmentHub(client,supabase,guildId,logError=()=>{}) {
       new ButtonBuilder().setCustomId('dev_new_'+kind).setLabel('Create '+kindLabel(kind)).setEmoji('➕').setStyle(ButtonStyle.Success),
       new ButtonBuilder().setCustomId('dev_list_'+kind).setLabel('Browse records').setEmoji('📋').setStyle(ButtonStyle.Primary)
     );
-    const toolDefs=[
-      ['search','Search'],['mine','My work'],['unassigned','Unassigned'],['overdue','Overdue'],
-      ['urgent','Urgent'],['open','Open'],['claimed','Claimed'],['progress','In progress'],
-      ['review','Review'],['completed','Completed'],['rejected','Rejected'],['archived','Archived'],
-      ['stats','Statistics'],['workload','Workload'],['deadlines','Deadlines'],['recent','Recent'],
-      ['needsreview','Needs review'],['handoff','Handover'],['export','Export'],['help','Help'],
-      ['unclaim','Claims'],['all','All records'],['dueclear','Clear deadline']
-    ];
-    const makeToolButton=([action,label])=>new ButtonBuilder().setCustomId('dev_tool_'+kind+'_'+action).setLabel(label).setStyle(ButtonStyle.Secondary);
-    const rows=[
-      new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId('dev_new_'+kind).setLabel('Create').setEmoji('➕').setStyle(ButtonStyle.Success),
-        new ButtonBuilder().setCustomId('dev_list_'+kind).setLabel('Browse').setEmoji('📋').setStyle(ButtonStyle.Primary),
-        ...toolDefs.slice(0,3).map(makeToolButton)
-      ),
-      ...[3,8,13,18].map(from=>new ActionRowBuilder().addComponents(...toolDefs.slice(from,from+5).map(makeToolButton)))
-    ];
+    const rows=[new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('dev_new_'+kind).setLabel('Create').setEmoji('➕').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId('dev_list_'+kind).setLabel('Browse').setEmoji('📋').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId('dev_tool_'+kind+'_mine').setLabel('My Work').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId('dev_tool_'+kind+'_unassigned').setLabel('Unassigned').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId('dev_tool_'+kind+'_overdue').setLabel('Overdue').setStyle(ButtonStyle.Secondary)
+    )];
     const recent=await channel.messages.fetch({limit:50});
     const found=[...recent.values()].find(m=>m.author.id===client.user.id&&m.embeds.some(x=>x.footer?.text?.includes(marker)));
     if(found) await found.edit({embeds:[e],components:rows});
