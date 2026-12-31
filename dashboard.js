@@ -213,7 +213,7 @@ app.post('/api/suggestion-review',requireStaff,async(req,res)=>{try{
  if(!/^[0-9a-f-]{36}$/i.test(id)||!['APPROVED','DECLINED'].includes(decision))throw new Error('Invalid suggestion review.');
  const {data:s,error}=await supabase.from('discord_suggestions').update({status:decision,reviewed_by:req.session.staff.id,reviewed_at:new Date().toISOString()}).eq('id',id).eq('guild_id',guildId).eq('status','PENDING').select('idea,discord_user_id,channel_id,message_id').maybeSingle();
  if(error)throw error;if(!s)throw new Error('Suggestion was already reviewed.');
- if(s.channel_id&&s.message_id){const statusEmbed={title:'💡 Community Suggestion',description:safe(s.idea,1500)+'\\n\\n**Status:** '+decision+' by <@'+req.session.staff.id+'>',color:decision==='APPROVED'?0x39c987:0x788797};await discord('/channels/'+s.channel_id+'/messages/'+s.message_id,{method:'PATCH',body:JSON.stringify({embeds:[statusEmbed],components:[]})}).catch(()=>{});}
+ if(s.channel_id&&s.message_id){const statusEmbed={title:'💡 Community Suggestion',description:safe(s.idea,1500)+'\n\n**Status:** '+decision+' by <@'+req.session.staff.id+'>',color:decision==='APPROVED'?0x39c987:0x788797};await discord('/channels/'+s.channel_id+'/messages/'+s.message_id,{method:'PATCH',body:JSON.stringify({embeds:[statusEmbed],components:[]})}).catch(()=>{});}
  res.json({ok:true});
 }catch(e){res.status(400).json({error:safe(e.message)});}});
 
