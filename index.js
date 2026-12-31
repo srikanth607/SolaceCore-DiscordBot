@@ -2164,7 +2164,13 @@ Your application is private and only the designated application reviewers can ac
         details:{reason,evidence,removed_role_id:removedRole?.id||null,added_role_id:addedRole?.id||null},
         actor_id:i.user.id
       });
-      if(error) throw error;
+      if(error) {
+        if(removedRole&&addedRole) {
+          await member.roles.remove(addedRole,'Rollback unrecorded staff demotion').catch(()=>{});
+          await member.roles.add(removedRole,'Rollback unrecorded staff demotion').catch(()=>{});
+        }
+        throw error;
+      }
       const notice=cmd==='staff-warning'?'formal warning':cmd==='staff-strike'?'formal strike':'staff demotion';
       await target.send({embeds:[embed('SolaceCore • Staff '+notice,'**Action:** '+action+'\n**Reason:** '+reason+(evidence?'\n**Evidence:** '+evidence:'')+(removedRole?'\n**Rank change:** '+removedRole.name+' → '+addedRole.name:''),0xe0a13a)]}).catch(()=>{});
       return i.reply({content:'Recorded **'+action+'** for '+target+'.'+(removedRole?' Rank updated: **'+removedRole.name+' → '+addedRole.name+'**.':''),ephemeral:true});
