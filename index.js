@@ -390,7 +390,7 @@ async function setupGuild(interaction) {
     modLogs:await ensureText('mod-logs',staff,'Moderation audit log.')
   };
   channels.voice=await ensureVoice('Community Voice',community);
-  const settings={channels,roles,eventChannelId:channels.events,announcementChannelId:channels.announcements,chatRelayChannelId:channels.minecraftChat,modLogChannelId:channels.modLogs,ticketCategoryId:'1587777792353771570',suggestionChannelId:channels.suggestions,setupCompletedAt:new Date().toISOString()};
+  const settings={channels,roles,eventChannelId:channels.events,announcementChannelId:channels.announcements,chatRelayChannelId:channels.minecraftChat,modLogChannelId:channels.modLogs,ticketCategoryId:'1588217572568858836',suggestionChannelId:channels.suggestions,setupCompletedAt:new Date().toISOString()};
   await saveSettings(settings,interaction.user.id);
   const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('solace_ticket_open').setLabel('Open a Support Ticket').setStyle(ButtonStyle.Primary).setEmoji('🎫'));
   const ticketChannel=await guild.channels.fetch(channels.tickets);
@@ -651,7 +651,7 @@ async function createTicket(interaction, topic, category='general') {
   let ticketRecordCreated=false;
   try {
     const s=await getSettings();
-    const parent='1587777792353771570';
+    const parent='1588217572568858836';
     const ticketCategory=await interaction.guild.channels.fetch(parent).catch(()=>null);
     if(!ticketCategory||ticketCategory.type!==ChannelType.GuildCategory) {
       return interaction.editReply({content:'The configured ticket category is missing or is not a category. Please contact the server team.',ephemeral:true});
