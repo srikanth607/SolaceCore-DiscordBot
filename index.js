@@ -989,7 +989,7 @@ async function handleInteraction(i) {
     if(prefix==='sc_staff_note_') modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('body').setLabel('Internal note (reviewers only)').setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(1500)));
     if(prefix==='sc_staff_ask_') modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('body').setLabel('Question for the applicant').setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(1000)));
     if(prefix==='sc_staff_score_') {
-      modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('scores').setLabel('Skills /10, communication /10, reliability /10').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(30)));
+      modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('scores').setLabel('Skills, communication, reliability (0-10)').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(30)));
       modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('summary').setLabel('Evaluation summary').setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(1000)));
     }
     return i.showModal(modal);
