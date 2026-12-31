@@ -71,7 +71,7 @@ export function installStaffTicketPanel(client,supabase,guildId,logError=()=>{})
       const overwrites=[
         {id:i.guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},
         {id:i.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]},
-        {id:STAFF_ROLE_ID,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]},
+        ...(type==='management'?[]:[{id:STAFF_ROLE_ID,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]}]),
         ...managementIds.map(id=>({id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]}))
       ];
       const channel=await i.guild.channels.create({name:'staff-'+type+'-'+i.user.username.toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,14),type:ChannelType.GuildText,parent:TICKET_CATEGORY_ID,permissionOverwrites:overwrites});
@@ -80,7 +80,8 @@ export function installStaffTicketPanel(client,supabase,guildId,logError=()=>{})
       if(insertError) { await channel.delete('Staff ticket record could not be saved').catch(()=>{}); throw insertError; }
       const card=new EmbedBuilder().setColor(config.color).setTitle(config.emoji+' '+config.label).setDescription('**Opened by:** '+i.user+'\n**Subject:** '+subject+'\n**Priority:** '+config.priority+'\n**Status:** OPEN\n\n'+details+'\n\nA staff member will respond here. Do not share passwords, login codes or private account credentials.');
       const close=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('solace_ticket_close').setLabel('Close Ticket').setEmoji('🔒').setStyle(ButtonStyle.Danger));
-      await channel.send({content:i.user.toString()+' <@&'+STAFF_ROLE_ID+'>',embeds:[card],components:[close],allowedMentions:{users:[i.user.id],roles:[STAFF_ROLE_ID]}});
+      const notifyRoles=type==='management'?managementIds:[STAFF_ROLE_ID];
+      await channel.send({content:i.user.toString()+' '+notifyRoles.map(id=>'<@&'+id+'>').join(' '),embeds:[card],components:[close],allowedMentions:{users:[i.user.id],roles:notifyRoles}});
       return i.editReply({content:'Your private staff ticket is open: '+channel});
     } catch(e) {
       logError('staff ticket interaction',e);
