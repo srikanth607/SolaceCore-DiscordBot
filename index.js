@@ -8,6 +8,7 @@ import { installAdvancedFeatures } from './advanced-features.js';
 import { installDevelopmentHub } from './staff-operations.js';
 import { installStaffQuotas } from './staff-quotas.js';
 import { installStaffTicketPanel } from './staff-tickets.js';
+import { installStaffActivity } from './staff-activity.js';
 
 const env = process.env;
 const supabaseSecret = env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY;
@@ -2766,6 +2767,7 @@ installAdvancedFeatures(client,supabase,guildId,env.DISCORD_BOT_TOKEN,logError);
 installDevelopmentHub(client,supabase,guildId,logError);
 installStaffQuotas(client,supabase,guildId,env.DISCORD_BOT_TOKEN,logError);
 installStaffTicketPanel(client,supabase,guildId,logError);
+installStaffActivity(client,supabase,guildId,logError);
 
 client.once('clientReady',async()=>{
   console.log(`[SolaceCore Discord] Online as ${client.user.tag}`);
@@ -2809,8 +2811,6 @@ client.once('clientReady',async()=>{
   } catch(e){logError('register commands',e);}
   await ensureTicketPanel().catch(e=>logError('ticket panel setup',e));
   await ensureStaffPanelCategory().catch(e=>logError('staff panel category setup',e));
-  await syncWeeklyStaffActivity().catch(e=>logError('weekly staff activity report',e));
-  setInterval(()=>syncWeeklyStaffActivity().catch(e=>logError('weekly staff activity report',e)),15*60*1000);
   await ensureStaffApplicationPanel().catch(e=>logError('staff application panel auto-sync',e));
   await ensureStaffLOAPanel().catch(e=>logError('staff LOA panel setup',e));
   await repairLegacyStaffApplicationQueue().catch(e=>logError('legacy staff application recovery',e));
