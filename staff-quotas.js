@@ -208,7 +208,7 @@ export function installStaffQuotas(client,supabase,guildId,token,logError=()=>{}
       const progress=counts.get(member.id)||{messages:0,partnerships:0};
       const {data:prior,error}=await supabase.from('discord_staff_quota_reminders').select('last_reminded_at').eq('guild_id',guildId).eq('discord_user_id',member.id).eq('week_start',weekStart).maybeSingle();
       if(error) throw error;
-      if(prior?.last_reminded_at&&now-new Date(prior.last_reminded_at).getTime()<22*60*60*1000) continue;
+      if(prior?.last_reminded_at&&now-new Date(prior.last_reminded_at).getTime()<7*24*60*60*1000) continue;
       eligibleForReminder.push({member,...progress});
     }
     if(!eligibleForReminder.length) return;
@@ -219,7 +219,11 @@ export function installStaffQuotas(client,supabase,guildId,token,logError=()=>{}
       current+=(current?'\n':'')+line;
     }
     if(current) chunks.push(current);
-    for(const body of chunks) await channel.send({content:'✦ **Weekly staff quota reminder**\nEligible non-owner staff are individually mentioned below. Owners and Co-Owners are excluded.\nChat tracking: <#1585716736467140640> and <#1576974959366901770>.\nQualify with **20 messages + 1 verified partnership** or **50 messages**.\n'+body,allowedMentions:{users:eligibleForReminder.map(x=>x.member.id)}});
+    for(let index=0;index<chunks.length;index++) {
+      const rolePing=index===0?'<@'+STAFF_ROLE+'> ':'';
+      const userIds=[...chunks[index].matchAll(/<@(\\d+)>/g)].map(x=>x[1]);
+      await channel.send({content:rolePing+'✦ **Weekly staff quota reminder**\\nEligible non-owner staff are individually mentioned below. Owners and Co-Owners are excluded.\\nChat tracking: <#1585716736467140640> and <#1576974959366901770>.\\nQualify with **20 messages + 1 verified partnership** or **50 messages**.\\n'+chunks[index],allowedMentions:{roles:index===0?[STAFF_ROLE]:[],users:userIds}});
+    }
     const timestamp=new Date().toISOString();
     for(const x of eligibleForReminder) {
       const {error}=await supabase.from('discord_staff_quota_reminders').upsert({guild_id:guildId,discord_user_id:x.member.id,week_start:weekStart,last_reminded_at:timestamp,last_status:x.messages+':'+x.partnerships},{onConflict:'guild_id,discord_user_id,week_start'});
