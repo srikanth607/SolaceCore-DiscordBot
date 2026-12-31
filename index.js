@@ -1173,6 +1173,14 @@ Your completed application goes to the private staff review channel. Shortlisted
     const isReviewer=i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)||i.memberPermissions?.has(PermissionFlagsBits.Administrator)||STAFF_APPLICATION_REVIEWER_ROLE_IDS.some(id=>i.member?.roles?.cache?.has(id));
     if(!isReviewer) return i.reply({content:'Only designated application reviewers can claim this interview.',ephemeral:true});
     await i.deferUpdate();
+    const {data:interviewApp,error:interviewError}=await supabase.from('discord_staff_applications').select('id,reviewer_id').eq('id',applicationId).eq('guild_id',i.guildId).maybeSingle();
+    if(interviewError) throw interviewError;
+    if(!interviewApp) return i.reply({content:'Application not found.',ephemeral:true});
+    if(interviewApp.reviewer_id&&interviewApp.reviewer_id!==i.user.id&&!i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)&&!i.memberPermissions?.has(PermissionFlagsBits.Administrator)) return i.reply({content:'This application is assigned to <@'+interviewApp.reviewer_id+'>. Ask a manager to reassign it first.',ephemeral:true});
+    const {error:claimError}=await supabase.from('discord_staff_applications').update({reviewer_id:i.user.id,updated_at:new Date().toISOString()}).eq('id',applicationId).eq('guild_id',i.guildId);
+    if(claimError) throw claimError;
+    const {error:claimLogError}=await supabase.from('discord_staff_application_activity').insert({guild_id:i.guildId,application_id:applicationId,actor_user_id:i.user.id,action:'INTERVIEW_CLAIMED',details:{reviewer_tag:i.user.tag}});
+    if(claimLogError) throw claimLogError;
     const topic='SolaceCore Interview Ticket | OPEN | Application '+applicationId+' | Claimed by '+i.user.id;
     await i.channel.setTopic(topic).catch(()=>{});
     const updatedEmbed=EmbedBuilder.from(i.message.embeds[0]);
