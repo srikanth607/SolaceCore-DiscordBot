@@ -35,9 +35,18 @@ function extractInvite(text) {
   return String(text||'').match(/https?:\/\/(?:www\.)?(?:discord\.gg\/[A-Za-z0-9-]+|discord(?:app)?\.com\/invite\/[A-Za-z0-9-]+)/i)?.[0]||null;
 }
 function weekEmbed(weekStart,lines) {
-  return new EmbedBuilder().setColor(0x67d5ff).setTitle('✦ Weekly Staff Quota Command Centre')
-    .setDescription('**Week starting:** '+weekStart+' (India time)\n**Ways to qualify:** 20 messages + 1 verified partnership, or 50 messages.\n**Tracked chat:** <#1585716736467140640> and <#1576974959366901770>.\n**Staff included:** <@&1587776567449362512> members, excluding Owners and Co-Owners.\n\n'+(lines.join('\n').slice(0,3900)||'No eligible staff members found.'))
-    .setFooter({text:'solace-staff-quota-week-'+weekStart+' • SolaceCore'}).setTimestamp();
+  return new EmbedBuilder()
+    .setColor(0x67d5ff)
+    .setTitle('✦ SOLACECORE • WEEKLY STAFF QUOTA')
+    .setDescription('**WEEK OF:** '+weekStart+' · India Standard Time\\n**Quota tracking begins:** Monday, 4 January 2027\\n\\nThis is the live weekly staff quota command centre. Progress refreshes automatically.')
+    .addFields(
+      {name:'🎯 QUALIFICATION',value:'**ROUTE A** · 20 tracked messages **+** 1 verified partnership\\n**ROUTE B** · 50 tracked messages · no partnership required',inline:false},
+      {name:'💬 TRACKED CHATS',value:'Only messages in <#1585716736467140640> and <#1576974959366901770> count. Other channels do not contribute to quota.',inline:false},
+      {name:'👥 WHO IS INCLUDED',value:'Members with the shared staff role are counted. **Owners and Co-Owners are exempt.** No automatic rank changes or demotions are performed.',inline:false},
+      {name:'📈 STAFF PROGRESS',value:(lines.join('\\n').slice(0,1024)||'No eligible staff members found.'),inline:false}
+    )
+    .setFooter({text:'solace-staff-quota-week-'+weekStart+' • Use /quota-status for private progress'})
+    .setTimestamp();
 }
 
 export function installStaffQuotas(client,supabase,guildId,token,logError=()=>{}) {
@@ -201,7 +210,7 @@ export function installStaffQuotas(client,supabase,guildId,token,logError=()=>{}
       current+=(current?'\n':'')+line;
     }
     if(current) chunks.push(current);
-    for(const body of chunks) await channel.send({content:'✦ **Weekly staff quota reminder**\n<@&'+STAFF_ROLE+'> — all eligible staff are included below. Owners and Co-Owners are excluded.\nChat tracking: <#1585716736467140640> and <#1576974959366901770>.\nQualify with **20 messages + 1 verified partnership** or **50 messages**.\n'+body,allowedMentions:{roles:[STAFF_ROLE],users:eligibleForReminder.map(x=>x.member.id)}});
+    for(const body of chunks) await channel.send({content:'✦ **Weekly staff quota reminder**\\nEligible non-owner staff are individually mentioned below. Owners and Co-Owners are excluded.\\nChat tracking: <#1585716736467140640> and <#1576974959366901770>.\\nQualify with **20 messages + 1 verified partnership** or **50 messages**.\\n'+body,allowedMentions:{users:eligibleForReminder.map(x=>x.member.id)}});
     const timestamp=new Date().toISOString();
     for(const x of eligibleForReminder) {
       const {error}=await supabase.from('discord_staff_quota_reminders').upsert({guild_id:guildId,discord_user_id:x.member.id,week_start:weekStart,last_reminded_at:timestamp,last_status:x.messages+':'+x.partnerships},{onConflict:'guild_id,discord_user_id,week_start'});
