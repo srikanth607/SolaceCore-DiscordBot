@@ -5,7 +5,7 @@ import {
 } from 'discord.js';
 import { createClient } from '@supabase/supabase-js';
 import { installAdvancedFeatures } from './advanced-features.js';
-import { installDevelopmentHub } from './development-hub.js';
+import { installDevelopmentHub } from './staff-operations.js';
 
 const env = process.env;
 const supabaseSecret = env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY;
@@ -2257,14 +2257,13 @@ async function ensureStaffPanelCategory() {
   }
   const staffRole=await guild.roles.fetch(configuredStaffRoleId).catch(()=>null);
   if(!staffRole) throw new Error('Configured staff role is missing: '+configuredStaffRoleId);
-  // Dedicated server-development workspace. The shared staff role includes all staff and owners.
-  const developmentStaffRoleId='1587776567449362512';
-  const developmentStaffRole=await guild.roles.fetch(developmentStaffRoleId).catch(()=>null);
-  if(!developmentStaffRole) throw new Error('Development workspace staff role is missing: '+developmentStaffRoleId);
-  // Staff can use the workspace as normal chat as well as interactive bot panels.
-  const developmentOverwrites=[
+  // Private staff operations workspace. Keep existing channel IDs/history while renaming.
+  const operationsStaffRoleId='1587776567449362512';
+  const operationsStaffRole=await guild.roles.fetch(operationsStaffRoleId).catch(()=>null);
+  if(!operationsStaffRole) throw new Error('Staff Operations shared staff role is missing: '+operationsStaffRoleId);
+  const operationsOverwrites=[
     {id:guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},
-    {id:developmentStaffRole.id,allow:[
+    {id:operationsStaffRole.id,allow:[
       PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,
       PermissionFlagsBits.SendMessagesInThreads,PermissionFlagsBits.CreatePublicThreads,PermissionFlagsBits.CreatePrivateThreads,
       PermissionFlagsBits.AddReactions,PermissionFlagsBits.EmbedLinks,PermissionFlagsBits.AttachFiles,
@@ -2277,32 +2276,40 @@ async function ensureStaffPanelCategory() {
       PermissionFlagsBits.AddReactions,PermissionFlagsBits.EmbedLinks,PermissionFlagsBits.AttachFiles
     ]}
   ];
-  let developmentCategory=guild.channels.cache.find(ch=>ch.type===ChannelType.GuildCategory&&ch.name==='SERVER DEVELOPMENT');
-  if(!developmentCategory) developmentCategory=await guild.channels.create({
-    name:'SERVER DEVELOPMENT',type:ChannelType.GuildCategory,permissionOverwrites:developmentOverwrites,
-    reason:'Create private server-development workspace for the shared staff role'
+  let operationsCategory=guild.channels.cache.find(ch=>ch.type===ChannelType.GuildCategory&&['SERVER DEVELOPMENT','STAFF OPERATIONS'].includes(ch.name));
+  if(!operationsCategory) operationsCategory=await guild.channels.create({
+    name:'STAFF OPERATIONS',type:ChannelType.GuildCategory,permissionOverwrites:operationsOverwrites,
+    reason:'Create private staff operations workspace for the shared staff role'
   });
-  else await developmentCategory.permissionOverwrites.set(developmentOverwrites,'Enforce shared staff-only development category permissions');
-  const developmentChannels=[
-    ['dev-task-board','Task assignments, priorities, deadlines and progress tracking.'],
-    ['dev-bug-reports','Submit, triage, assign and resolve server-development bugs.'],
-    ['dev-feature-requests','Propose, discuss and prioritise new server features.'],
-    ['dev-approvals','Review and approve completed tasks and proposed changes.'],
-    ['dev-milestones','Track project milestones, targets and completion announcements.'],
-    ['dev-team-updates','Share development coordination and team updates.']
+  else {
+    if(operationsCategory.name!=='STAFF OPERATIONS') await operationsCategory.setName('STAFF OPERATIONS','Repurpose development workspace for staff operations');
+    await operationsCategory.permissionOverwrites.set(operationsOverwrites,'Enforce shared staff-only operations permissions');
+  }
+  const operationsChannels=[
+    ['staff-desk','Daily staff overview, quick links and live queues.'],
+    ['moderation','Moderation cases, community reports and member notes.'],
+    ['support','Open tickets, unclaimed requests and support workload.'],
+    ['staff-leave','Staff leave requests and availability reviews.'],
+    ['applications','Staff application and interview tracking.'],
+    ['handover','Staff activity, notes and shift handovers.']
   ];
-  for(const [name,topic] of developmentChannels) {
-    let channel=guild.channels.cache.find(ch=>ch.type===ChannelType.GuildText&&ch.parentId===developmentCategory.id&&ch.name===name);
+  const oldNames=['dev-task-board','dev-bug-reports','dev-feature-requests','dev-approvals','dev-milestones','dev-team-updates'];
+  for(let idx=0;idx<operationsChannels.length;idx++) {
+    const [name,topic]=operationsChannels[idx];
+    let channel=guild.channels.cache.find(ch=>ch.type===ChannelType.GuildText&&ch.parentId===operationsCategory.id&&ch.name===name);
+    if(!channel) channel=guild.channels.cache.find(ch=>ch.type===ChannelType.GuildText&&ch.parentId===operationsCategory.id&&ch.name===oldNames[idx]);
     if(!channel) channel=await guild.channels.create({
-      name,type:ChannelType.GuildText,parent:developmentCategory.id,topic,permissionOverwrites:developmentOverwrites,
-      reason:'Create private server-development staff workspace channel'
+      name,type:ChannelType.GuildText,parent:operationsCategory.id,topic,permissionOverwrites:operationsOverwrites,
+      reason:'Create private staff operations channel'
     });
     else {
-      if(channel.parentId!==developmentCategory.id) await channel.setParent(developmentCategory.id,{lockPermissions:true,reason:'Keep development channel under staff-only category'});
-      await channel.permissionOverwrites.set(developmentOverwrites,'Enforce shared staff-only development channel permissions');
+      if(channel.name!==name) await channel.setName(name,'Repurpose development channel for staff operations');
+      if(channel.parentId!==operationsCategory.id) await channel.setParent(operationsCategory.id,{lockPermissions:false,reason:'Keep staff operations channel in its private category'});
+      await channel.setTopic(topic);
+      await channel.permissionOverwrites.set(operationsOverwrites,'Enforce shared staff-only operations channel permissions');
     }
   }
-  console.log('[SolaceCore Discord] Server Development category synced with '+developmentChannels.length+' channels; access granted to shared staff role '+developmentStaffRoleId+' and bot only.');
+  console.log('[SolaceCore Discord] Staff Operations category synced with '+operationsChannels.length+' channels; normal chat enabled for shared staff role '+operationsStaffRoleId+'.');
   const teamRoleIds={
     'Minecraft Staff':'1588221823055823080',
     'Builder':'1588221824490147983',
