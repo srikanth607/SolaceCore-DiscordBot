@@ -2256,6 +2256,41 @@ async function ensureStaffPanelCategory() {
   }
   const staffRole=await guild.roles.fetch(configuredStaffRoleId).catch(()=>null);
   if(!staffRole) throw new Error('Configured staff role is missing: '+configuredStaffRoleId);
+  // Dedicated server-development workspace. The shared staff role includes all staff and owners.
+  const developmentStaffRoleId='1587776567449362512';
+  const developmentStaffRole=await guild.roles.fetch(developmentStaffRoleId).catch(()=>null);
+  if(!developmentStaffRole) throw new Error('Development workspace staff role is missing: '+developmentStaffRoleId);
+  const developmentOverwrites=[
+    {id:guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},
+    {id:developmentStaffRole.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.EmbedLinks,PermissionFlagsBits.AttachFiles,PermissionFlagsBits.UseApplicationCommands]},
+    {id:client.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.ManageChannels,PermissionFlagsBits.ManageMessages,PermissionFlagsBits.EmbedLinks,PermissionFlagsBits.AttachFiles]}
+  ];
+  let developmentCategory=guild.channels.cache.find(ch=>ch.type===ChannelType.GuildCategory&&ch.name==='SERVER DEVELOPMENT');
+  if(!developmentCategory) developmentCategory=await guild.channels.create({
+    name:'SERVER DEVELOPMENT',type:ChannelType.GuildCategory,permissionOverwrites:developmentOverwrites,
+    reason:'Create private server-development workspace for the shared staff role'
+  });
+  else await developmentCategory.permissionOverwrites.set(developmentOverwrites,'Enforce shared staff-only development category permissions');
+  const developmentChannels=[
+    ['dev-task-board','Task assignments, priorities, deadlines and progress tracking.'],
+    ['dev-bug-reports','Submit, triage, assign and resolve server-development bugs.'],
+    ['dev-feature-requests','Propose, discuss and prioritise new server features.'],
+    ['dev-approvals','Review and approve completed tasks and proposed changes.'],
+    ['dev-milestones','Track project milestones, targets and completion announcements.'],
+    ['dev-team-updates','Share development coordination and team updates.']
+  ];
+  for(const [name,topic] of developmentChannels) {
+    let channel=guild.channels.cache.find(ch=>ch.type===ChannelType.GuildText&&ch.parentId===developmentCategory.id&&ch.name===name);
+    if(!channel) channel=await guild.channels.create({
+      name,type:ChannelType.GuildText,parent:developmentCategory.id,topic,
+      reason:'Create private server-development staff workspace channel'
+    });
+    else {
+      if(channel.parentId!==developmentCategory.id) await channel.setParent(developmentCategory.id,{lockPermissions:true,reason:'Keep development channel under staff-only category'});
+      await channel.permissionOverwrites.set(developmentOverwrites,'Enforce shared staff-only development channel permissions');
+    }
+  }
+  console.log('[SolaceCore Discord] Server Development category synced with '+developmentChannels.length+' channels; access granted to shared staff role '+developmentStaffRoleId+' and bot only.');
   const teamRoleIds={
     'Minecraft Staff':'1588221823055823080',
     'Builder':'1588221824490147983',
