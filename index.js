@@ -2247,9 +2247,18 @@ async function syncMinecraftRelay() {
 
 async function syncWeeklyStaffActivity() {
   const guild=await client.guilds.fetch(guildId);
-  const channel=await guild.channels.fetch('1588256802783498291').catch(()=>null);
-  if(!channel?.isTextBased()) throw new Error('Existing #handover channel is unavailable for weekly activity reports.');
+  const channel=await guild.channels.fetch('1588274574032637982').catch(()=>null);
+  if(!channel?.isTextBased()) throw new Error('Configured #staff-activity channel 1588274574032637982 is unavailable.');
   const marker='solace-weekly-staff-activity-v1';
+  // Remove any earlier report from the old destination so the report lives only in #staff-activity.
+  const oldDestination=await guild.channels.fetch('1588256802783498291').catch(()=>null);
+  if(oldDestination?.isTextBased()) {
+    const oldMessages=await oldDestination.messages.fetch({limit:100}).catch(()=>null);
+    for(const message of oldMessages?.values()||[]) {
+      if(message.author.id===client.user.id&&message.embeds.some(e=>e.footer?.text?.includes(marker)))
+        await message.delete().catch(e=>logError('old weekly staff activity report cleanup',e));
+    }
+  }
   const now=Date.now();
   const recent=await channel.messages.fetch({limit:100});
   const reports=[...recent.values()].filter(m=>m.author.id===client.user.id&&m.embeds.some(e=>e.footer?.text?.includes(marker)));
