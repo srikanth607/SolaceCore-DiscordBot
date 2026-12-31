@@ -135,7 +135,7 @@ async function requestModerationCase(interaction, action, target, reason, durati
     if(targetMember.roles.highest.position>=botMember.roles.highest.position)
       return interaction.editReply({content:'The SolaceCore bot role must be above the target member’s highest role.'});
   }
-  const parentId=settings.moderationTicketCategoryId||settings.ticketCategoryId||'1587777792353771570';
+  const parentId='1588217572568858836';
   const parent=await interaction.guild.channels.fetch(parentId).catch(()=>null);
   if(!parent||parent.type!==ChannelType.GuildCategory) return interaction.editReply({content:'The moderation ticket category is unavailable. Please contact an administrator.'});
   const reviewId=settings.moderationReviewChannelId||'1587775025065492523';
@@ -1116,7 +1116,7 @@ Your completed application goes to the private staff review channel. Shortlisted
     if(!app) return i.followUp({content:'Application not found. It may already have been removed.',ephemeral:true});
     let interviewChannel=app.application_channel_id?await i.guild.channels.fetch(app.application_channel_id).catch(()=>null):null;
     if(nextStatus==='INTERVIEW'&&!interviewChannel) {
-      const parent=await i.guild.channels.fetch('1587777792353771570').catch(()=>null);
+      const parent=await i.guild.channels.fetch('1588217572568858836').catch(()=>null);
       if(!parent||parent.type!==ChannelType.GuildCategory) return i.followUp({content:'The configured interview ticket category is unavailable. Please contact an administrator.',ephemeral:true});
       const applicant=await client.users.fetch(app.discord_user_id).catch(()=>null);
       const reviewerRoles=(await Promise.all(STAFF_APPLICATION_REVIEWER_ROLE_IDS.map(id=>i.guild.roles.fetch(id).catch(()=>null)))).filter(Boolean);
