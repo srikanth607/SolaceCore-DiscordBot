@@ -42,8 +42,8 @@ export function installStaffActivity(client,supabase,guildId,logError=()=>{}) {
   }
   async function syncPanel(channel) {
     const week=weekStartIST(), launched=isLaunched(), members=await eligibleMembers();
-    const rows=launched?await getCheckins(week):[];
-    const checked=new Set(rows.map(x=>x.discord_user_id));
+    const checkinRows=launched?await getCheckins(week):[];
+    const checked=new Set(checkinRows.map(x=>x.discord_user_id));
     const pending=members.filter(m=>!checked.has(m.id));
     const description=[
       '**WEEKLY STAFF ACTIVITY COMMAND CENTRE**',
