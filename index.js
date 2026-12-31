@@ -971,14 +971,18 @@ async function handleInteraction(i) {
   }
   if(i.isButton()&&i.customId.startsWith('sc_staff_claim_')) {
     const id=i.customId.slice('sc_staff_claim_'.length);
+    const isReviewer=i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)||i.memberPermissions?.has(PermissionFlagsBits.Administrator)||STAFF_APPLICATION_REVIEWER_ROLE_IDS.some(r=>i.member?.roles?.cache?.has(r));
+    if(!isReviewer) return i.reply({content:'Only authorised application reviewers can claim applications.',ephemeral:true});
     const {data:app,error}=await supabase.from('discord_staff_applications').select('id,reviewer_id,status').eq('id',id).eq('guild_id',i.guildId).maybeSingle();
     if(error) throw error;
     if(!app) return i.reply({content:'Application not found.',ephemeral:true});
-    if(app.reviewer_id&&app.reviewer_id!==i.user.id&&!i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)&&!i.memberPermissions?.has(PermissionFlagsBits.Administrator)) return i.reply({content:'Already claimed by <@'+app.reviewer_id+'>. A manager can reassign it.',ephemeral:true});
+    const manager=i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)||i.memberPermissions?.has(PermissionFlagsBits.Administrator);
+    if(app.reviewer_id&&app.reviewer_id!==i.user.id&&!manager) return i.reply({content:'Already claimed by <@'+app.reviewer_id+'>. A manager can reassign it.',ephemeral:true});
     const {error:updateError}=await supabase.from('discord_staff_applications').update({reviewer_id:i.user.id,updated_at:new Date().toISOString()}).eq('id',id).eq('guild_id',i.guildId);
     if(updateError) throw updateError;
-    await supabase.from('discord_staff_application_activity').insert({guild_id:i.guildId,application_id:id,actor_user_id:i.user.id,action:'CLAIMED',details:{reviewer_tag:i.user.tag}});
-    return i.reply({content:'Application claimed by '+i.user+'.',ephemeral:true});
+    const {error:activityError}=await supabase.from('discord_staff_application_activity').insert({guild_id:i.guildId,application_id:id,actor_user_id:i.user.id,action:app.reviewer_id&&app.reviewer_id!==i.user.id?'REASSIGNED':'CLAIMED',details:{previous_reviewer_id:app.reviewer_id||null,reviewer_tag:i.user.tag}});
+    if(activityError) throw activityError;
+    return i.reply({content:(app.reviewer_id&&app.reviewer_id!==i.user.id?'Application reassigned to ':'Application claimed by ')+i.user+'.',ephemeral:true});
   }
   if(i.isButton()&&['sc_staff_note_','sc_staff_ask_','sc_staff_score_'].some(prefix=>i.customId.startsWith(prefix))) {
     const prefix=['sc_staff_note_','sc_staff_ask_','sc_staff_score_'].find(p=>i.customId.startsWith(p));
