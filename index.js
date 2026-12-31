@@ -1140,10 +1140,22 @@ Your completed application goes to the private staff review channel. Shortlisted
       await interviewChannel.send({content:'<@'+app.discord_user_id+'>',embeds:[interviewPanel],components:[interviewControls],allowedMentions:{users:[app.discord_user_id]}});
     }
     const applicant=await i.guild.members.fetch(app.discord_user_id).catch(()=>null);
-    const roleNames=[clean(app.position,80),clean(app.application_type,80)].filter(Boolean);
+    const applicationRoleIds={
+      'Discord Staff':'1576974702285693029',
+      'Minecraft Staff':'1588221823055823080',
+      'Developer':'1576974678776352848',
+      'Builder':'1588221824490147983',
+      'Designer':'1588221826046103723',
+      'Media & Content':'1576974713715163196',
+      'Event Team':'1588221827996713071',
+      'Support Team':'1576974699185971231',
+      'Community & Partnerships':'1587524164938629211',
+      'Other':'1588221829951135846'
+    };
+    const mappedRoleId=applicationRoleIds[app.application_type]||null;
     const normalizeRoleName=value=>String(value||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
-    const wantedRoleNames=[...new Set(roleNames.map(normalizeRoleName).filter(Boolean))];
-    const staffRole=i.guild.roles.cache.find(role=>wantedRoleNames.includes(normalizeRoleName(role.name)));
+    const staffRole=(mappedRoleId?await i.guild.roles.fetch(mappedRoleId).catch(()=>null):null)
+      ||i.guild.roles.cache.find(role=>normalizeRoleName(role.name)===normalizeRoleName(app.position));
     let roleNote='';
     if(nextStatus==='APPROVED') {
       if(applicant&&staffRole) {
