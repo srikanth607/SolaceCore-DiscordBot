@@ -945,6 +945,71 @@ async function handleInteraction(i) {
     return i.reply({content:'Internal staff note saved. It was not sent to the member by DM.',ephemeral:true});
   }
 
+  if(i.isButton()&&i.customId==='sc_staff_reapply') {
+    const menu=new StringSelectMenuBuilder().setCustomId('sc_staff_category_select').setPlaceholder('Choose the team for your new application').addOptions(STAFF_APPLICATION_CATEGORIES.map(c=>({label:c.label,value:c.value,description:c.description,emoji:c.emoji})));
+    return i.reply({ephemeral:true,content:'Start a fresh application. Your previous application and its review history will remain available to staff.',components:[new ActionRowBuilder().addComponents(menu)]});
+  }
+  if(i.isButton()&&i.customId.startsWith('sc_staff_claim_')) {
+    const id=i.customId.slice('sc_staff_claim_'.length);
+    const {data:app,error}=await supabase.from('discord_staff_applications').select('id,reviewer_id,status').eq('id',id).eq('guild_id',i.guildId).maybeSingle();
+    if(error) throw error;
+    if(!app) return i.reply({content:'Application not found.',ephemeral:true});
+    if(app.reviewer_id&&app.reviewer_id!==i.user.id&&!i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)&&!i.memberPermissions?.has(PermissionFlagsBits.Administrator)) return i.reply({content:'Already claimed by <@'+app.reviewer_id+'>. A manager can reassign it.',ephemeral:true});
+    const {error:updateError}=await supabase.from('discord_staff_applications').update({reviewer_id:i.user.id,updated_at:new Date().toISOString()}).eq('id',id).eq('guild_id',i.guildId);
+    if(updateError) throw updateError;
+    await supabase.from('discord_staff_application_activity').insert({guild_id:i.guildId,application_id:id,actor_user_id:i.user.id,action:'CLAIMED',details:{reviewer_tag:i.user.tag}});
+    return i.reply({content:'Application claimed by '+i.user+'.',ephemeral:true});
+  }
+  if(i.isButton()&&['sc_staff_note_','sc_staff_ask_','sc_staff_score_'].some(prefix=>i.customId.startsWith(prefix))) {
+    const prefix=['sc_staff_note_','sc_staff_ask_','sc_staff_score_'].find(p=>i.customId.startsWith(p));
+    const id=i.customId.slice(prefix.length);
+    const isReviewer=i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)||i.memberPermissions?.has(PermissionFlagsBits.Administrator)||STAFF_APPLICATION_REVIEWER_ROLE_IDS.some(r=>i.member?.roles?.cache?.has(r));
+    if(!isReviewer) return i.reply({content:'Only authorised application reviewers can use this control.',ephemeral:true});
+    const modal=new ModalBuilder().setCustomId(prefix.replace('sc_staff_','sc_staff_modal_')+id).setTitle(prefix==='sc_staff_note_'?'Private reviewer note':prefix==='sc_staff_ask_'?'Request applicant information':'Application evaluation');
+    if(prefix==='sc_staff_note_') modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('body').setLabel('Internal note (reviewers only)').setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(1500)));
+    if(prefix==='sc_staff_ask_') modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('body').setLabel('Question for the applicant').setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(1000)));
+    if(prefix==='sc_staff_score_') {
+      modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('scores').setLabel('Skills /10, communication /10, reliability /10').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(30)));
+      modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('summary').setLabel('Evaluation summary').setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(1000)));
+    }
+    return i.showModal(modal);
+  }
+  if(i.isButton()&&i.customId.startsWith('sc_staff_history_')) {
+    const id=i.customId.slice('sc_staff_history_'.length);
+    const isReviewer=i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)||i.memberPermissions?.has(PermissionFlagsBits.Administrator)||STAFF_APPLICATION_REVIEWER_ROLE_IDS.some(r=>i.member?.roles?.cache?.has(r));
+    if(!isReviewer) return i.reply({content:'Only authorised reviewers can view application history.',ephemeral:true});
+    const {data:rows,error}=await supabase.from('discord_staff_application_activity').select('action,actor_user_id,details,created_at').eq('guild_id',i.guildId).eq('application_id',id).order('created_at',{ascending:false}).limit(12);
+    if(error) throw error;
+    const body=(rows||[]).map(x=>'• **'+clean(x.action,50)+'** — <@'+x.actor_user_id+'> • <t:'+Math.floor(new Date(x.created_at).getTime()/1000)+':R>'+((x.details?.note||x.details?.summary||x.details?.question)?'\\n'+clean(x.details.note||x.details.summary||x.details.question,220):'')).join('\\n')||'No recorded actions yet.';
+    return i.reply({ephemeral:true,embeds:[embed('Application activity history',body,0x5865f2)]});
+  }
+  if(i.isModalSubmit()&&['sc_staff_modal_note_','sc_staff_modal_ask_','sc_staff_modal_score_'].some(p=>i.customId.startsWith(p))) {
+    const prefix=['sc_staff_modal_note_','sc_staff_modal_ask_','sc_staff_modal_score_'].find(p=>i.customId.startsWith(p));
+    const id=i.customId.slice(prefix.length);
+    const isReviewer=i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)||i.memberPermissions?.has(PermissionFlagsBits.Administrator)||STAFF_APPLICATION_REVIEWER_ROLE_IDS.some(r=>i.member?.roles?.cache?.has(r));
+    if(!isReviewer) return i.reply({content:'Only authorised application reviewers can use this control.',ephemeral:true});
+    const {data:app,error}=await supabase.from('discord_staff_applications').select('id,discord_user_id,reviewer_notes').eq('id',id).eq('guild_id',i.guildId).maybeSingle();
+    if(error) throw error;
+    if(!app) return i.reply({content:'Application not found.',ephemeral:true});
+    if(prefix==='sc_staff_modal_note_') {
+      const note=clean(i.fields.getTextInputValue('body'),1500);
+      const {error:e}=await supabase.from('discord_staff_applications').update({reviewer_notes:(app.reviewer_notes?app.reviewer_notes+'\\n':'')+'['+new Date().toISOString()+'] '+i.user.tag+': '+note,updated_at:new Date().toISOString()}).eq('id',id);
+      if(e) throw e;
+      await supabase.from('discord_staff_application_activity').insert({guild_id:i.guildId,application_id:id,actor_user_id:i.user.id,action:'INTERNAL_NOTE',details:{note}});
+      return i.reply({content:'Private reviewer note saved. It is not sent to the applicant.',ephemeral:true});
+    }
+    if(prefix==='sc_staff_modal_ask_') {
+      const question=clean(i.fields.getTextInputValue('body'),1000);
+      const applicant=await client.users.fetch(app.discord_user_id).catch(()=>null);
+      if(!applicant) return i.reply({content:'Could not DM the applicant. Their privacy settings may block messages.',ephemeral:true});
+      await applicant.send({embeds:[embed('SolaceCore • More information requested','The review team has a follow-up question about your application.\\n\\n'+question+'\\n\\nReply to this DM with your answer.',0x3498db)]});
+      await supabase.from('discord_staff_application_activity').insert({guild_id:i.guildId,application_id:id,actor_user_id:i.user.id,action:'INFO_REQUESTED',details:{question}});
+      return i.reply({content:'Question sent to the applicant by DM.',ephemeral:true});
+    }
+    const scores=clean(i.fields.getTextInputValue('scores'),30),summary=clean(i.fields.getTextInputValue('summary'),1000);
+    await supabase.from('discord_staff_application_activity').insert({guild_id:i.guildId,application_id:id,actor_user_id:i.user.id,action:'EVALUATED',details:{scores,summary}});
+    return i.reply({content:'Evaluation saved to application history.',ephemeral:true});
+  }
   if(i.isButton()&&i.customId==='sc_staff_apply_guidelines') {
     return i.reply({ephemeral:true,embeds:[embed('Staff Application Guidelines',
       `**Before applying**
@@ -1033,7 +1098,14 @@ Your completed application goes to the private staff review channel. Shortlisted
     const answerButtons=new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId('sc_staff_answers_'+app.id).setLabel('View full answers').setEmoji('📋').setStyle(ButtonStyle.Secondary)
     );
-    const posted=await review.send({embeds:reviewEmbeds,components:[reviewButtons,answerButtons],allowedMentions:{users:[app.discord_user_id]}});
+    const workflowButtons=new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('sc_staff_claim_'+app.id).setLabel('Claim').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId('sc_staff_note_'+app.id).setLabel('Internal note').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId('sc_staff_ask_'+app.id).setLabel('Ask applicant').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId('sc_staff_score_'+app.id).setLabel('Evaluate').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId('sc_staff_history_'+app.id).setLabel('History').setStyle(ButtonStyle.Secondary)
+    );
+    const posted=await review.send({embeds:reviewEmbeds,components:[reviewButtons,answerButtons,workflowButtons],allowedMentions:{users:[app.discord_user_id]}});
     const {data:submitted,error:submitError}=await supabase.from('discord_staff_applications').update({status:'SUBMITTED',current_question:questions.length,minecraft_username:app.answers?.minecraft_username||null,position:app.answers?.preferred_role||app.application_type}).eq('id',app.id).eq('status','DRAFT').select('id').maybeSingle();
     if(submitError||!submitted) {
       await posted.delete().catch(()=>{});
@@ -1186,10 +1258,18 @@ Your completed application goes to the private staff review channel. Shortlisted
     const answerControls=new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId('sc_staff_answers_'+app.id).setLabel('View full answers').setEmoji('📋').setStyle(ButtonStyle.Secondary)
     );
-    await i.message.edit({embeds:reviewEmbeds,components:[reviewControls,answerControls],allowedMentions:{parse:[]}});
+    const workflowControls=new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('sc_staff_claim_'+app.id).setLabel('Claim / Assign').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId('sc_staff_note_'+app.id).setLabel('Internal note').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId('sc_staff_ask_'+app.id).setLabel('Ask applicant').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId('sc_staff_score_'+app.id).setLabel('Evaluate').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId('sc_staff_history_'+app.id).setLabel('History').setStyle(ButtonStyle.Secondary)
+    );
+    await i.message.edit({embeds:reviewEmbeds,components:[reviewControls,answerControls,workflowControls],allowedMentions:{parse:[]}});
     if(applicant) {
       const message='Your SolaceCore **'+clean(app.application_type||'staff',80)+'** application status has changed to **'+statusLabel+'**.'+(interviewChannel?' Your private interview room is ready in <#'+interviewChannel.id+'>.':'')+(nextStatus==='APPROVED'&&staffRole?' Your staff role has been assigned.':'')+(nextStatus==='DECLINED'?' If you previously received an application role, it has been removed.':'');
-      await applicant.send(message).catch(()=>{});
+      await applicant.send({content:message+(nextStatus==='DECLINED'?'\\n\\nYou can submit a fresh application when you are ready. Your previous application will remain in the review history.':''),
+        components:nextStatus==='DECLINED'?[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sc_staff_reapply').setLabel('Redo application').setEmoji('🔄').setStyle(ButtonStyle.Primary))]:[]}).catch(()=>{});
     }
     if(interviewChannel) return i.followUp({content:'Private interview room ready: '+interviewChannel,ephemeral:true});
     return;
