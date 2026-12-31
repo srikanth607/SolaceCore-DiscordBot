@@ -137,7 +137,7 @@ export function installDevelopmentHub(client,supabase,guildId,logError=()=>{}) {
     await guild.channels.fetch();
     let synced=0;
     for(const [key,title,description] of CHANNELS) {
-      const channel=guild.channels.cache.find(c=>c.type===ChannelType.GuildText&&c.name===key);
+      const channel=guild.channels.cache.find(c=>c.type===ChannelType.GuildText&&c.parentId==='1588256793656823859'&&c.name===key);
       if(!channel) { console.warn('[SolaceCore StaffOps] Missing channel '+key); continue; }
       const marker='solace-staff-operations-'+key+'-v2';
       const panel=card(title,description+'\n\n**How to use:** Choose one button below. Results are private to you; normal channel chat stays available.').setFooter({text:marker+' • Lists check the latest '+MAX_RECORDS+' records'});
