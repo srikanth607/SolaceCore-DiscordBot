@@ -821,9 +821,10 @@ async function sendStaffApplicationDM(user,applicationId,applicationType,index) 
   const questions=getStaffApplicationQuestions(applicationType),q=questions[index];
   if(!q) return;
   const progress=Math.round(((index+1)/questions.length)*100);
-  const questionEmbed=embed(applicationType+' application • '+(index+1)+'/'+questions.length,'**Progress:** '+progress+'%\n\n'+q.prompt+'\n\n**Reply to this DM with your answer.**'+(q.key==='final_note'?' Type **SKIP** if you have nothing to add.':''),0x263b57);
-  questionEmbed.setFooter({text:'SolaceCore • Reply with your answer. It will be saved privately.'});
-  await user.send({embeds:[questionEmbed]});
+  const questionEmbed=embed(applicationType+' application • '+(index+1)+'/'+questions.length,'**Progress:** '+progress+'%\\n\\n'+q.prompt+'\\n\\n**Reply to this DM with your answer.**'+(q.key==='final_note'?' Type **SKIP** if you have nothing to add.':'')+'\\n\\nType `!cancel` or use the button below to cancel at any time.',0x263b57);
+  questionEmbed.setFooter({text:'SolaceCore • Your answers are saved privately.'});
+  const controls=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sc_staff_cancel_'+applicationId).setLabel('Cancel application').setEmoji('✖️').setStyle(ButtonStyle.Danger));
+  await user.send({embeds:[questionEmbed],components:[controls]});
 }
 
 function staffApplicationReviewEmbeds(app,answers,applicationType='Discord Staff',revealAnswers=false) {
@@ -1247,6 +1248,18 @@ Your completed application goes to the private staff review channel. Shortlisted
       await supabase.from('discord_staff_applications').delete().eq('id',app.id).eq('guild_id',i.guildId);
       return i.editReply({content:'I could not DM you. Please enable direct messages from this server, then select your application category again.'});
     }
+  }
+  if(i.isButton()&&i.customId.startsWith('sc_staff_cancel_')) {
+    const applicationId=i.customId.slice('sc_staff_cancel_'.length);
+    const {data:app,error}=await supabase.from('discord_staff_applications').select('id,guild_id,status,application_type').eq('id',applicationId).eq('discord_user_id',i.user.id).eq('status','DRAFT').maybeSingle();
+    if(error) throw error;
+    if(!app) return i.reply({content:'This application is no longer active.',ephemeral:true});
+    const {data:cancelled,error:updateError}=await supabase.from('discord_staff_applications').update({status:'WITHDRAWN',updated_at:new Date().toISOString()}).eq('id',applicationId).eq('guild_id',app.guild_id).eq('discord_user_id',i.user.id).eq('status','DRAFT').select('id').maybeSingle();
+    if(updateError) throw updateError;
+    if(!cancelled) return i.reply({content:'This application has already been submitted or cancelled.',ephemeral:true});
+    await supabase.from('discord_staff_application_activity').insert({guild_id:app.guild_id,application_id:app.id,actor_user_id:i.user.id,action:'WITHDRAWN',details:{source:'DM cancel button',previous_status:'DRAFT'}});
+    await i.update({content:'Your **'+clean(app.application_type||'staff',70)+'** application has been cancelled. Your saved answers were not sent for review. You can start again from the staff application panel.',embeds:[],components:[]});
+    return;
   }
   if(i.isButton()&&i.customId.startsWith('sc_staff_done_')) {
     await i.deferUpdate();
@@ -2584,6 +2597,13 @@ client.on('messageCreate',async message=>{
       .order('created_at',{ascending:false}).limit(1);
     if(error) throw error;
     const app=apps?.[0]; if(!app) return;
+    if((message.content||'').trim().toLowerCase()==='!cancel') {
+      const {data:cancelled,error:cancelError}=await supabase.from('discord_staff_applications').update({status:'WITHDRAWN',updated_at:new Date().toISOString()}).eq('id',app.id).eq('guild_id',app.guild_id).eq('discord_user_id',message.author.id).eq('status','DRAFT').select('id').maybeSingle();
+      if(cancelError) throw cancelError;
+      if(!cancelled) return message.reply('This application is no longer active, so it could not be cancelled.');
+      await supabase.from('discord_staff_application_activity').insert({guild_id:app.guild_id,application_id:app.id,actor_user_id:message.author.id,action:'WITHDRAWN',details:{source:'DM !cancel',previous_status:'DRAFT'}});
+      return message.reply('Your staff application has been cancelled. Your saved answers will not be sent for review. You can start a new application from the staff application panel.');
+    }
     const questions=getStaffApplicationQuestions(app.application_type||'Discord Staff');
     const index=Number(app.current_question||0),q=questions[index];
     if(!q) return;
@@ -2600,10 +2620,12 @@ client.on('messageCreate',async message=>{
     const {data:updated,error:updateError}=await supabase.from('discord_staff_applications').update({answers}).eq('id',app.id).eq('status','DRAFT').eq('current_question',index).select('id').maybeSingle();
     if(updateError) throw updateError;
     if(!updated) return message.reply('I could not save that answer because the application has moved on. Please send your latest answer again.');
+    const isLast=index===questions.length-1;
     const doneRow=new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId('sc_staff_done_'+app.id).setLabel('Done → Next question').setEmoji('➡️').setStyle(ButtonStyle.Success)
+      new ButtonBuilder().setCustomId('sc_staff_done_'+app.id).setLabel(isLast?'Submit application':'Continue → Next question').setEmoji(isLast?'📨':'➡️').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId('sc_staff_cancel_'+app.id).setLabel('Cancel').setEmoji('✖️').setStyle(ButtonStyle.Danger)
     );
-    return message.reply({embeds:[embed('Answer saved • '+q.title,'Your answer has been saved privately. Press the button below whenever you are ready for the next question.',0x263b57)],components:[doneRow]});
+    return message.reply({embeds:[embed(isLast?'Final answer saved • Ready to submit':'Answer saved • '+q.title,isLast?'All questions are complete. Press **Submit application** when you are ready to send your application to the review team.':'Your answer has been saved privately. Press **Continue** whenever you are ready for the next question.',0x263b57)],components:[doneRow]});
   } catch(error) {
     logError('staff application DM answer',error);
     message.reply('I could not process that answer just now. Your previous saved answers are safe; please try again in a moment.').catch(()=>{});
