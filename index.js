@@ -2246,7 +2246,7 @@ async function ensureStaffApplicationPanel() {
   ).setFooter({text:'SOLACECORE RECRUITMENT • Private applications • One community. One experience.'});
   const categoryEmbed=embed('✦ TEAMS & OPPORTUNITIES',STAFF_APPLICATION_CATEGORIES.map(c=>c.emoji+' **'+c.label+'** — '+c.description).join('\n'),0x1d2d45).setFooter({text:'Choose Start Application to see the category selector.'});
   const rows=[new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId('sc_staff_apply_open').setLabel('Start Application').setStyle(ButtonStyle.Success).setEmoji('✦'),
+    new ButtonBuilder().setCustomId('sc_staff_apply_open').setLabel('Start Application').setStyle(ButtonStyle.Success).setEmoji('✨'),
     new ButtonBuilder().setCustomId('sc_staff_status').setLabel('My Application').setStyle(ButtonStyle.Primary).setEmoji('📨'),
     new ButtonBuilder().setCustomId('sc_staff_apply_guidelines').setLabel('Guidelines').setStyle(ButtonStyle.Secondary).setEmoji('📖')
   )];
