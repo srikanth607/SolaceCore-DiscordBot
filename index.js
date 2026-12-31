@@ -2429,11 +2429,12 @@ async function ensureStaffLOAPanel() {
   if(!staffRoles.length) throw new Error('No eligible staff roles were found; LOA channel permissions were not changed.');
   const staffOverwrites=[
     {id:guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},
-    ...staffRoles.map(role=>({id:role.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.UseApplicationCommands,PermissionFlagsBits.SendMessages]})),
+    ...staffRoles.map(role=>({id:role.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.UseApplicationCommands],deny:[PermissionFlagsBits.SendMessages]})),
     {id:client.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.EmbedLinks,PermissionFlagsBits.ManageMessages,PermissionFlagsBits.ManageChannels]}
   ];
   await channel.permissionOverwrites.set(staffOverwrites,'Restrict staff LOA portal to staff roles and the bot');
-  const reviewRoles=(await Promise.all(STAFF_APPLICATION_REVIEWER_ROLE_IDS.map(id=>guild.roles.fetch(id).catch(()=>null)))).filter(Boolean);
+  const reviewRoleIds=[...new Set([...STAFF_APPLICATION_REVIEWER_ROLE_IDS,'1587750613263847445','1587776567449362512'])];
+  const reviewRoles=(await Promise.all(reviewRoleIds.map(id=>guild.roles.fetch(id).catch(()=>null)))).filter(Boolean);
   const reviewOverwrites=[
     {id:guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},
     ...reviewRoles.map(role=>({id:role.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.SendMessages,PermissionFlagsBits.EmbedLinks]})),
