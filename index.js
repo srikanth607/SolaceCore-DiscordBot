@@ -414,8 +414,7 @@ async function setupGuild(interaction) {
   return settings;
 }
 const LEADERBOARD_CHANNEL_ID = env.DISCORD_LEADERBOARD_CHANNEL_ID || '1577585154178682960';
-const TICKET_PANEL_CHANNEL_ID = '1588274666823360532';
-const LEGACY_TICKET_PANEL_CHANNEL_ID = '1577586400730026034';
+const TICKET_PANEL_CHANNEL_ID = env.DISCORD_TICKET_PANEL_CHANNEL_ID || '1577586400730026034';
 const MINECRAFT_RANKS_CHANNEL_ID = '1584773769313124413';
 const MINECRAFT_RANKS = ["MEMBER","VIP","VIP_PLUS","MVP","MVP_PLUS","ELITE","ELITE_PLUS","HERO","HERO_PLUS","LEGEND","LEGEND_PLUS","MYTHIC","MYTHIC_PLUS","TITAN","TITAN_PLUS","CHAMPION","CHAMPION_PLUS","NOBLE","NOBLE_PLUS","KNIGHT","KNIGHT_PLUS","PALADIN","PALADIN_PLUS","WARRIOR","WARRIOR_PLUS","GUARDIAN","GUARDIAN_PLUS","SENTINEL","SENTINEL_PLUS","RANGER","RANGER_PLUS","ASSASSIN","ASSASSIN_PLUS","MAGE","MAGE_PLUS","ARCHON","ARCHON_PLUS","OVERLORD","OVERLORD_PLUS","EMPYREAN","EMPYREAN_PLUS","CELESTIAL","CELESTIAL_PLUS","DIVINE","DIVINE_PLUS","IMMORTAL","IMMORTAL_PLUS","HELPER","TRIAL_MOD","MOD","SENIOR_MOD","EVENT_MANAGER","BUILDER","DEVELOPER","ADMIN","SENIOR_ADMIN","MANAGER","COMMUNITY_MANAGER","CO_OWNER","OWNER"];
 
@@ -615,16 +614,6 @@ async function ensureTicketPanel() {
   if(!channel?.isTextBased()||!channel.messages) throw new Error('Configured ticket panel channel is unavailable or not text-based.');
   const settings=await getSettings(guildId);
   const marker='SolaceCore • ticket-panel-v3';
-  // Move the single persistent ticket panel from the old #tickets location into #staff-quotas.
-  if(LEGACY_TICKET_PANEL_CHANNEL_ID!==TICKET_PANEL_CHANNEL_ID&&settings.ticketPanelMessageId) {
-    const oldChannel=await client.channels.fetch(LEGACY_TICKET_PANEL_CHANNEL_ID).catch(()=>null);
-    const oldMessage=oldChannel?.messages
-      ? await oldChannel.messages.fetch(settings.ticketPanelMessageId).catch(()=>null)
-      : null;
-    if(oldMessage?.author?.id===client.user.id&&oldMessage.embeds.some(item=>item.footer?.text?.includes(marker))) {
-      await oldMessage.delete().catch(error=>logError('move old ticket panel',error));
-    }
-  }
   let existing=null;
   if(settings.ticketPanelMessageId) {
     existing=await channel.messages.fetch(settings.ticketPanelMessageId).catch(()=>null);
