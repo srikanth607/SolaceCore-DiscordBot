@@ -10,7 +10,7 @@ const QUOTA_CHANNEL='1588274666823360532';
 const REMINDER_CHANNEL='1576974953616646208';
 const MIN_MESSAGES_PARTNER=20;
 const MIN_MESSAGES_ALTERNATE=50;
-const safe=(v,n=120)=>String(v??'').replace(/[\\u0000-\\u001f]/g,' ').trim().slice(0,n);
+const safe=(v,n=120)=>String(v??'').replace(/[\u0000-\u001f]/g,' ').trim().slice(0,n);
 
 function currentWeekStartIST() {
   const local=new Date(Date.now()+330*60*1000);
@@ -27,11 +27,11 @@ function quotaPassed(messages,partnerships) {
   return (messages>=MIN_MESSAGES_PARTNER&&partnerships>=1)||messages>=MIN_MESSAGES_ALTERNATE;
 }
 function extractInvite(text) {
-  return String(text||'').match(/https?:\\/\\/(?:www\\.)?(?:discord\\.gg\\/[A-Za-z0-9-]+|discord(?:app)?\\.com\\/invite\\/[A-Za-z0-9-]+)/i)?.[0]||null;
+  return String(text||'').match(/https?:\/\/(?:www\.)?(?:discord\.gg\/[A-Za-z0-9-]+|discord(?:app)?\.com\/invite\/[A-Za-z0-9-]+)/i)?.[0]||null;
 }
 function weekEmbed(weekStart,lines) {
   return new EmbedBuilder().setColor(0x67d5ff).setTitle('✦ Weekly Staff Quota Command Centre')
-    .setDescription('**Week starting:** '+weekStart+' (India time)\\n**Ways to qualify:** 20 messages + 1 verified partnership, or 50 messages.\\n\\n'+(lines.join('\\n').slice(0,3900)||'No eligible staff members found.'))
+    .setDescription('**Week starting:** '+weekStart+' (India time)\n**Ways to qualify:** 20 messages + 1 verified partnership, or 50 messages.\n\n'+(lines.join('\n').slice(0,3900)||'No eligible staff members found.'))
     .setFooter({text:'solace-staff-quota-week-'+weekStart+' • SolaceCore'}).setTimestamp();
 }
 
@@ -119,11 +119,11 @@ export function installStaffQuotas(client,supabase,guildId,token,logError=()=>{}
     const chunks=[];let current=''; 
     for(const x of eligibleForReminder) {
       const line='<@'+x.member.id+'> — '+x.messages+'/50 messages, '+x.partnerships+'/1 verified partnership.';
-      if((current+'\\n'+line).length>1700) { chunks.push(current);current=''; }
-      current+=(current?'\\n':'')+line;
+      if((current+'\n'+line).length>1700) { chunks.push(current);current=''; }
+      current+=(current?'\n':'')+line;
     }
     if(current) chunks.push(current);
-    for(const body of chunks) await channel.send({content:'✦ **Weekly staff quota reminder**\\nQualify with **20 messages + 1 verified partnership** or **50 messages**.\\n'+body,allowedMentions:{users:eligibleForReminder.map(x=>x.member.id)}});
+    for(const body of chunks) await channel.send({content:'✦ **Weekly staff quota reminder**\nQualify with **20 messages + 1 verified partnership** or **50 messages**.\n'+body,allowedMentions:{users:eligibleForReminder.map(x=>x.member.id)}});
     const timestamp=new Date().toISOString();
     for(const x of eligibleForReminder) {
       const {error}=await supabase.from('discord_staff_quota_reminders').upsert({guild_id:guildId,discord_user_id:x.member.id,week_start:weekStart,last_reminded_at:timestamp,last_status:x.messages+':'+x.partnerships},{onConflict:'guild_id,discord_user_id,week_start'});
@@ -157,12 +157,12 @@ export function installStaffQuotas(client,supabase,guildId,token,logError=()=>{}
         if(!isEligible(member)) return i.reply({content:'This quota applies to non-owner staff members only.',ephemeral:true});
         const weekStart=currentWeekStartIST(),counts=await getProgress(weekStart),p=counts.get(i.user.id)||{messages:0,partnerships:0};
         const qualified=quotaPassed(p.messages,p.partnerships);
-        return i.reply({embeds:[new EmbedBuilder().setColor(qualified?0x2ecc71:0x67d5ff).setTitle('✦ Your weekly staff quota').setDescription('**Week starting:** '+weekStart+' (India time)\\n**Messages:** '+p.messages+'/'+(p.partnerships?20:50)+'\\n**Verified partnerships:** '+p.partnerships+'/1\\n\\n'+(qualified?'✅ **Quota completed.**':'**To qualify:** 20 messages + 1 verified partnership, or 50 messages.'))],ephemeral:true});
+        return i.reply({embeds:[new EmbedBuilder().setColor(qualified?0x2ecc71:0x67d5ff).setTitle('✦ Your weekly staff quota').setDescription('**Week starting:** '+weekStart+' (India time)\n**Messages:** '+p.messages+'/'+(p.partnerships?20:50)+'\n**Verified partnerships:** '+p.partnerships+'/1\n\n'+(qualified?'✅ **Quota completed.**':'**To qualify:** 20 messages + 1 verified partnership, or 50 messages.'))],ephemeral:true});
       }
       if(!i.member?.roles?.cache?.has(STAFF_ROLE)||i.member.roles.cache.has(OWNER_ROLE)||i.member.roles.cache.has(CO_OWNER_ROLE))
         return i.reply({content:'Only non-owner staff can submit partnership quota evidence.',ephemeral:true});
       const target=i.options.getUser('staff_member'),partnerName=safe(i.options.getString('partner_name'),80),link=i.options.getString('announcement_link');
-      const match=String(link).match(/^https?:\\/\\/discord\\.com\\/channels\\/(\\d+)\\/(\\d+)\\/(\\d+)$/);
+      const match=String(link).match(/^https?:\/\/discord\.com\/channels\/(\d+)\/(\d+)\/(\d+)$/);
       if(!match||match[1]!==guildId) return i.reply({content:'Use a Discord message link from this server.',ephemeral:true});
       const targetMember=await i.guild.members.fetch(target.id).catch(()=>null);
       if(!isEligible(targetMember)) return i.reply({content:'The credited member must have the staff role and cannot be an Owner or Co-Owner.',ephemeral:true});
