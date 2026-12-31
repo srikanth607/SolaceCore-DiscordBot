@@ -2266,44 +2266,90 @@ async function ensurePartnerApplicationPanel() {
 }
 
 
+function isLOAReviewer(i,settings={}) {
+  const ids=[...STAFF_APPLICATION_REVIEWER_ROLE_IDS,'1587750613263847445','1587776567449362512'];
+  return Boolean(i.member?.roles?.cache?.some(role=>ids.includes(role.id)))||Boolean(i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)||i.memberPermissions?.has(PermissionFlagsBits.Administrator));
+}
+
+function loaReviewCard(row) {
+  const start=Math.floor(new Date(row.starts_at).getTime()/1000);
+  const end=row.ends_at?Math.floor(new Date(row.ends_at).getTime()/1000):null;
+  return embed('🗓️ Staff leave request • PENDING',
+    '**Applicant:** <@'+row.discord_user_id+'>\n'+
+    '**Request ID:** '+row.id+'\n'+
+    '**Starts:** <t:'+start+':F>\n'+
+    '**Ends:** '+(end?'<t:'+end+':F>':'Not specified')+'\n'+
+    '**Reason:** '+clean(row.reason,700)+'\n\n'+
+    'Use the private reviewer controls below. Decisions are logged and sent to the applicant.',
+    0x263b57);
+}
+
+async function sendLOAReviewCard(row) {
+  const channel=await client.channels.fetch('1588228595640176670').catch(()=>null);
+  if(!channel?.isTextBased()||typeof channel.send!=='function') throw new Error('Private LOA review channel is unavailable.');
+  const buttons=new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('sc_loa_review_approve_'+row.id).setLabel('Approve').setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId('sc_loa_review_decline_'+row.id).setLabel('Decline').setStyle(ButtonStyle.Danger),
+    new ButtonBuilder().setCustomId('sc_loa_review_note_'+row.id).setLabel('Internal note').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('sc_loa_review_info_'+row.id).setLabel('Request info').setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId('sc_loa_review_history_'+row.id).setLabel('History').setStyle(ButtonStyle.Secondary)
+  );
+  return channel.send({embeds:[loaReviewCard(row)],components:[buttons],allowedMentions:{parse:[]}});
+}
+
 async function ensureStaffLOAPanel() {
   const channelId='1587773239508344902';
-  const marker='solacecore-staff-loa-panel-v1';
+  const marker='solacecore-staff-loa-panel-v2';
   const guild=await client.guilds.fetch(guildId);
   await guild.roles.fetch();
   const channel=await guild.channels.fetch(channelId).catch(()=>null);
   if(!channel||channel.type!==ChannelType.GuildText||channel.guildId!==guildId) throw new Error('Staff LOA panel channel '+channelId+' is missing or is not a text channel in this server.');
+  const review=await guild.channels.fetch('1588228595640176670').catch(()=>null);
+  if(!review||review.type!==ChannelType.GuildText) throw new Error('Private LOA review channel 1588228595640176670 is missing or is not a text channel.');
   const settings=await getSettings(guildId);
   const roleIds=[...new Set([...STAFF_LOA_ROLE_IDS,...Object.values(settings.roles||{}).filter(Boolean)])];
   const staffRoles=(await Promise.all(roleIds.map(id=>guild.roles.fetch(id).catch(()=>null)))).filter(Boolean);
   if(!staffRoles.length) throw new Error('No eligible staff roles were found; LOA channel permissions were not changed.');
-  const overwrites=[
+  const staffOverwrites=[
     {id:guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},
-    ...staffRoles.map(role=>({id:role.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.UseApplicationCommands],deny:[PermissionFlagsBits.SendMessages]})),
+    ...staffRoles.map(role=>({id:role.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.UseApplicationCommands,PermissionFlagsBits.SendMessages]})),
     {id:client.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.EmbedLinks,PermissionFlagsBits.ManageMessages,PermissionFlagsBits.ManageChannels]}
   ];
-  await channel.permissionOverwrites.set(overwrites,'Restrict staff LOA panel to staff roles and the bot');
-  const panel=embed('✦ SOLACECORE • STAFF LEAVE OF ABSENCE',
-    '**Need time away from your staff duties?** Submit a leave request using the slash command below. Your request is sent privately for management review.\n\n'+
-    '**HOW TO REQUEST LEAVE**\n'+
-    '1. Run /loa in this channel.\n'+
-    '2. Enter when your leave starts.\n'+
-    '3. Add an optional return date and a short reason.\n'+
-    '4. Submit and wait for a management decision.\n\n'+
-    '**IMPORTANT**\n'+
-    '• Use dates with a timezone (ISO format).\n'+
-    '• Do not share sensitive personal details in your reason.\n'+
-    '• Submitting a request does not mean it has been approved.\n'+
-    '• Management will notify you of the decision privately.\n\n'+
-    '**COMMAND**\n/loa starts_at:... reason:... ends_at:...',
+  await channel.permissionOverwrites.set(staffOverwrites,'Restrict staff LOA portal to staff roles and the bot');
+  const reviewRoles=(await Promise.all(STAFF_APPLICATION_REVIEWER_ROLE_IDS.map(id=>guild.roles.fetch(id).catch(()=>null)))).filter(Boolean);
+  const reviewOverwrites=[
+    {id:guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},
+    ...reviewRoles.map(role=>({id:role.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.SendMessages,PermissionFlagsBits.EmbedLinks]})),
+    {id:client.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.EmbedLinks,PermissionFlagsBits.ManageMessages]}
+  ];
+  await review.permissionOverwrites.set(reviewOverwrites,'Restrict staff LOA reviews to designated reviewers and bot');
+  const panel=embed('✦ SOLACECORE • STAFF LEAVE PORTAL',
+    '**Your staff leave, managed properly.**\n'+
+    'Submit a request, track its progress and withdraw a pending request — all from this panel.\n\n'+
+    '**WHAT YOU CAN DO**\n'+
+    '• Submit planned or urgent leave with start/end dates.\n'+
+    '• Add a reason privately; never post personal details in chat.\n'+
+    '• View your recent requests and their decisions.\n'+
+    '• Withdraw a request while it is still pending.\n'+
+    '• Receive private updates when management reviews it.\n'+
+    '• Check leave guidelines and date/time requirements.\n\n'+
+    '**HOW REVIEWS WORK**\n'+
+    'Your request is sent to the private management queue. Reviewers can approve, decline, ask for more information, add private notes and inspect your leave history. Every decision is recorded.\n\n'+
+    '**PLEASE NOTE**\n'+
+    'A submitted request is not automatically approved. Use ISO date/time with a timezone (example: 2027-01-02T09:00:00+05:30). Keep reasons concise and avoid sensitive information.',
     0x263b57).setFooter({text:'SolaceCore Staff Operations • '+marker});
+  const rows=[new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('sc_loa_request').setLabel('Request leave').setEmoji('📝').setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId('sc_loa_mine').setLabel('My requests').setEmoji('📂').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('sc_loa_policy').setLabel('Guidelines').setEmoji('📖').setStyle(ButtonStyle.Secondary)
+  )];
   const recent=await channel.messages.fetch({limit:100});
-  const matches=[...recent.values()].filter(m=>m.author.id===client.user.id&&m.embeds.some(e=>e.footer?.text?.includes(marker)));
+  const matches=[...recent.values()].filter(m=>m.author.id===client.user.id&&m.embeds.some(e=>(e.footer?.text||'').includes('solacecore-staff-loa-panel-')));
   const existing=matches.shift();
-  const message=existing?await existing.edit({embeds:[panel],components:[],allowedMentions:{parse:[]}}):await channel.send({embeds:[panel],components:[],allowedMentions:{parse:[]}});
-  if(!message.pinned) await message.pin('Pin the SolaceCore staff leave instructions');
+  const message=existing?await existing.edit({embeds:[panel],components:rows,allowedMentions:{parse:[]}}):await channel.send({embeds:[panel],components:rows,allowedMentions:{parse:[]}});
+  if(!message.pinned) await message.pin('Pin the interactive SolaceCore staff leave portal');
   for(const duplicate of matches) await duplicate.delete().catch(()=>{});
-  console.log('[SolaceCore Discord] Staff LOA panel pinned in '+channel.name+' ('+channelId+'); '+staffRoles.length+' staff roles can view and use /loa; chat is read-only.');
+  console.log('[SolaceCore Discord] Interactive staff LOA portal synced and pinned in '+channelId+'; private reviews routed to 1588228595640176670; '+staffRoles.length+' staff roles enabled.');
 }
 
 async function ensureStaffApplicationPanel() {
