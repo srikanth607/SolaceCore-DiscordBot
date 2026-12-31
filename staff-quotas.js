@@ -8,6 +8,7 @@ const CO_OWNER_ROLE='1576974650695491716';
 const ACTIVITY_CHANNEL='1588274574032637982';
 const QUOTA_CHANNEL='1588274666823360532';
 const REMINDER_CHANNEL='1576974953616646208';
+const TRACKED_CHAT_CHANNELS=new Set(['1585716736467140640','1576974959366901770']);
 const PARTNER_ANNOUNCEMENT_CHANNEL='1577664856625127434';
 const MIN_MESSAGES_PARTNER=20;
 const MIN_MESSAGES_ALTERNATE=50;
@@ -35,7 +36,7 @@ function extractInvite(text) {
 }
 function weekEmbed(weekStart,lines) {
   return new EmbedBuilder().setColor(0x67d5ff).setTitle('✦ Weekly Staff Quota Command Centre')
-    .setDescription('**Week starting:** '+weekStart+' (India time)\n**Ways to qualify:** 20 messages + 1 verified partnership, or 50 messages.\n\n'+(lines.join('\n').slice(0,3900)||'No eligible staff members found.'))
+    .setDescription('**Week starting:** '+weekStart+' (India time)\n**Ways to qualify:** 20 messages + 1 verified partnership, or 50 messages.\n**Tracked chat:** <#1585716736467140640> and <#1576974959366901770>.\n**Staff included:** <@&1587776567449362512> members, excluding Owners and Co-Owners.\n\n'+(lines.join('\n').slice(0,3900)||'No eligible staff members found.'))
     .setFooter({text:'solace-staff-quota-week-'+weekStart+' • SolaceCore'}).setTimestamp();
 }
 
@@ -187,7 +188,6 @@ export function installStaffQuotas(client,supabase,guildId,token,logError=()=>{}
     const now=Date.now(),eligibleForReminder=[];
     for(const member of members) {
       const progress=counts.get(member.id)||{messages:0,partnerships:0};
-      if(quotaPassed(progress.messages,progress.partnerships)) continue;
       const {data:prior,error}=await supabase.from('discord_staff_quota_reminders').select('last_reminded_at').eq('guild_id',guildId).eq('discord_user_id',member.id).eq('week_start',weekStart).maybeSingle();
       if(error) throw error;
       if(prior?.last_reminded_at&&now-new Date(prior.last_reminded_at).getTime()<22*60*60*1000) continue;
@@ -196,12 +196,12 @@ export function installStaffQuotas(client,supabase,guildId,token,logError=()=>{}
     if(!eligibleForReminder.length) return;
     const chunks=[];let current=''; 
     for(const x of eligibleForReminder) {
-      const line='<@'+x.member.id+'> — '+x.messages+'/50 messages, '+x.partnerships+'/1 verified partnership.';
+      const line='<@'+x.member.id+'> — '+x.messages+'/50 messages, '+x.partnerships+'/1 verified partnership'+(quotaPassed(x.messages,x.partnerships)?' • ✅ Qualified':' • ⏳ In progress')+'.';
       if((current+'\n'+line).length>1700) { chunks.push(current);current=''; }
       current+=(current?'\n':'')+line;
     }
     if(current) chunks.push(current);
-    for(const body of chunks) await channel.send({content:'✦ **Weekly staff quota reminder**\nQualify with **20 messages + 1 verified partnership** or **50 messages**.\n'+body,allowedMentions:{users:eligibleForReminder.map(x=>x.member.id)}});
+    for(const body of chunks) await channel.send({content:'✦ **Weekly staff quota reminder**\n<@&'+STAFF_ROLE+'> — all eligible staff are included below. Owners and Co-Owners are excluded.\nChat tracking: <#1585716736467140640> and <#1576974959366901770>.\nQualify with **20 messages + 1 verified partnership** or **50 messages**.\n'+body,allowedMentions:{roles:[STAFF_ROLE],users:eligibleForReminder.map(x=>x.member.id)}});
     const timestamp=new Date().toISOString();
     for(const x of eligibleForReminder) {
       const {error}=await supabase.from('discord_staff_quota_reminders').upsert({guild_id:guildId,discord_user_id:x.member.id,week_start:weekStart,last_reminded_at:timestamp,last_status:x.messages+':'+x.partnerships},{onConflict:'guild_id,discord_user_id,week_start'});
@@ -210,7 +210,7 @@ export function installStaffQuotas(client,supabase,guildId,token,logError=()=>{}
   }
 
   client.on('messageCreate',async message=>{
-    if(!message.guild||message.guild.id!==guildId||message.author.bot||message.webhookId||!String(message.content||'').trim()) return;
+    if(!message.guild||message.guild.id!==guildId||!TRACKED_CHAT_CHANNELS.has(message.channelId)||message.author.bot||message.webhookId||!String(message.content||'').trim()) return;
     try {
       const today=new Date(Date.now()+330*60*1000).toISOString().slice(0,10);
       if(today<QUOTA_LAUNCH_DATE) return;
