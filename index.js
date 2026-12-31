@@ -969,6 +969,28 @@ async function handleInteraction(i) {
     if(activityError) throw activityError;
     return i.reply({content:'Application stage updated: **'+labels[next]+'**. The change has been added to its history.',ephemeral:true});
   }
+  if(i.isButton()&&i.customId==='sc_staff_status') {
+    const {data:apps,error}=await supabase.from('discord_staff_applications').select('id,application_type,status,created_at,updated_at,application_channel_id').eq('guild_id',i.guildId).eq('discord_user_id',i.user.id).order('created_at',{ascending:false}).limit(5);
+    if(error) throw error;
+    if(!apps?.length) return i.reply({content:'You do not have a staff application yet. Use Start Application to begin.',ephemeral:true});
+    const labels={DRAFT:'In progress — answer your latest DM question',SUBMITTED:'Submitted — waiting for review',REVIEWING:'Under review',SHORTLISTED:'Shortlisted',ON_HOLD:'On hold',SECOND_OPINION:'Additional review requested',INTERVIEW:'Interview stage',APPROVED:'Accepted',DECLINED:'Not accepted',WITHDRAWN:'Withdrawn',UNDER_REVIEW:'Under review'};
+    const description=apps.map((a,n)=>'**'+(n+1)+'. '+clean(a.application_type||'Staff',70)+'**\nStatus: **'+(labels[String(a.status||'').toUpperCase()]||String(a.status||'Unknown').replace(/_/g,' '))+'**\nApplication: '+a.id.slice(0,8)+(a.application_channel_id?' • <#'+a.application_channel_id+'>':'')+'\nUpdated: <t:'+Math.floor(new Date(a.updated_at||a.created_at).getTime()/1000)+':R>').join('\n\n');
+    const latest=apps[0],active=['DRAFT','SUBMITTED','REVIEWING','SHORTLISTED','ON_HOLD','SECOND_OPINION','INTERVIEW','UNDER_REVIEW'].includes(String(latest.status||'').toUpperCase());
+    const controls=active&&String(latest.status).toUpperCase()!=='DRAFT'?[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sc_staff_withdraw_'+latest.id).setLabel('Withdraw latest application').setEmoji('↩️').setStyle(ButtonStyle.Danger))]:[];
+    return i.reply({ephemeral:true,embeds:[embed('Your SolaceCore applications',description,0x263b57)],components:controls});
+  }
+  if(i.isButton()&&i.customId.startsWith('sc_staff_withdraw_')) {
+    const id=i.customId.slice('sc_staff_withdraw_'.length);
+    const {data:app,error}=await supabase.from('discord_staff_applications').select('id,status,application_type').eq('id',id).eq('guild_id',i.guildId).eq('discord_user_id',i.user.id).maybeSingle();
+    if(error) throw error;
+    if(!app) return i.reply({content:'Application not found. You can only withdraw your own application.',ephemeral:true});
+    if(!['DRAFT','SUBMITTED','REVIEWING','SHORTLISTED','ON_HOLD','SECOND_OPINION','INTERVIEW','UNDER_REVIEW'].includes(String(app.status||'').toUpperCase())) return i.reply({content:'This application is already final and cannot be withdrawn.',ephemeral:true});
+    const {error:updateError}=await supabase.from('discord_staff_applications').update({status:'WITHDRAWN',updated_at:new Date().toISOString()}).eq('id',id).eq('guild_id',i.guildId).eq('discord_user_id',i.user.id);
+    if(updateError) throw updateError;
+    const {error:activityError}=await supabase.from('discord_staff_application_activity').insert({guild_id:i.guildId,application_id:id,actor_user_id:i.user.id,action:'WITHDRAWN',details:{previous_status:app.status}});
+    if(activityError) throw activityError;
+    return i.update({content:'Your '+clean(app.application_type||'staff',70)+' application has been withdrawn.',embeds:[],components:[]});
+  }
   if(i.isButton()&&i.customId.startsWith('sc_staff_claim_')) {
     const id=i.customId.slice('sc_staff_claim_'.length);
     const isReviewer=i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)||i.memberPermissions?.has(PermissionFlagsBits.Administrator)||STAFF_APPLICATION_REVIEWER_ROLE_IDS.some(r=>i.member?.roles?.cache?.has(r));
