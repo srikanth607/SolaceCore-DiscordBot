@@ -5,7 +5,7 @@ const WRONG_PUBLIC_PANEL_ID='1588295385900781815';
 const STAFF_ROLE_ID='1587776567449362512';
 const TICKET_CATEGORY_ID='1588217572568858836';
 const TYPES={
-  emergency:{label:'Emergency Ticket',emoji:'🚨',color:0xc0392b,priority:'URGENT',description:'For urgent staff or server situations that need immediate attention.'},
+  emergency:{label:'Emergency Quota Ticket',emoji:'🚨',color:0xc0392b,priority:'URGENT',description:'For urgent quota problems, missing or disputed quota credit, tracking failures, or time-sensitive management review.'},
   help:{label:'General Staff Help',emoji:'🛠️',color:0x3498db,priority:'NORMAL',description:'For staff questions, tools, access or day-to-day assistance.'},
   management:{label:'Management Support',emoji:'👑',color:0x8e72c7,priority:'HIGH',description:'For confidential matters that need management review.'}
 };
@@ -19,7 +19,7 @@ export function installStaffTicketPanel(client,supabase,guildId,logError=()=>{})
     const channel=await client.channels.fetch(PANEL_CHANNEL_ID).catch(()=>null);
     if(!channel?.isTextBased()||!channel.messages) throw new Error('Staff quota channel unavailable.');
     const embed=new EmbedBuilder().setColor(0x263b57).setTitle('✦ SOLACECORE • STAFF TICKETS')
-      .setDescription('Need private staff assistance? Open the appropriate ticket below. These tickets are separate from public member support tickets.\n\n🚨 **Emergency** — urgent staff/server concerns.\n🛠️ **General Staff Help** — routine staff assistance.\n👑 **Management Support** — confidential management matters.')
+      .setDescription('Need private staff assistance? Open the appropriate ticket below. These tickets are separate from public member support tickets.\n\n🚨 **Emergency Quota Ticket** — urgent quota problems, missing/disputed credit, tracking failures, or time-sensitive quota review.\n🛠️ **General Staff Help** — routine staff assistance.\n👑 **Management Support** — confidential management matters.')
       .setFooter({text:panelMarker});
     const row=new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId('sc_staff_ticket_emergency').setLabel('Emergency Ticket').setEmoji('🚨').setStyle(ButtonStyle.Danger),
@@ -50,7 +50,7 @@ export function installStaffTicketPanel(client,supabase,guildId,logError=()=>{})
         if(!TYPES[type]) return;
         const modal=new ModalBuilder().setCustomId('sc_staff_ticket_modal_'+type).setTitle(TYPES[type].label);
         const subject=new TextInputBuilder().setCustomId('subject').setLabel('Short subject').setStyle(TextInputStyle.Short).setMaxLength(100).setRequired(true);
-        const details=new TextInputBuilder().setCustomId('details').setLabel('Explain what you need help with').setStyle(TextInputStyle.Paragraph).setMaxLength(1500).setRequired(true);
+        const details=new TextInputBuilder().setCustomId('details').setLabel(type==='emergency'?'Explain the quota emergency':'Explain what you need help with').setPlaceholder(type==='emergency'?'Include the quota week, expected progress, what is wrong, and any relevant message links.':'Add the details staff need to help you.').setStyle(TextInputStyle.Paragraph).setMaxLength(1500).setRequired(true);
         modal.addComponents(new ActionRowBuilder().addComponents(subject),new ActionRowBuilder().addComponents(details));
         return i.showModal(modal);
       }
@@ -75,7 +75,7 @@ export function installStaffTicketPanel(client,supabase,guildId,logError=()=>{})
         ...managementIds.map(id=>({id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]}))
       ];
       const channel=await i.guild.channels.create({name:'staff-'+type+'-'+i.user.username.toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,14),type:ChannelType.GuildText,parent:TICKET_CATEGORY_ID,permissionOverwrites:overwrites});
-      const category='STAFF_'+type.toUpperCase();
+      const category=type==='emergency'?'STAFF_EMERGENCY_QUOTA':'STAFF_'+type.toUpperCase();
       const {error:insertError}=await supabase.from('discord_tickets').insert({guild_id:guildId,channel_id:channel.id,opener_user_id:i.user.id,opener_tag:i.user.tag,category,priority:config.priority,status:'OPEN'});
       if(insertError) { await channel.delete('Staff ticket record could not be saved').catch(()=>{}); throw insertError; }
       const card=new EmbedBuilder().setColor(config.color).setTitle(config.emoji+' '+config.label).setDescription('**Opened by:** '+i.user+'\n**Subject:** '+subject+'\n**Priority:** '+config.priority+'\n**Status:** OPEN\n\n'+details+'\n\nA staff member will respond here. Do not share passwords, login codes or private account credentials.');
