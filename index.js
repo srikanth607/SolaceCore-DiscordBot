@@ -2424,7 +2424,7 @@ async function ensureStaffLOAPanel() {
   const review=await guild.channels.fetch('1588228595640176670').catch(()=>null);
   if(!review||review.type!==ChannelType.GuildText) throw new Error('Private LOA review channel 1588228595640176670 is missing or is not a text channel.');
   const settings=await getSettings(guildId);
-  const roleIds=[...new Set([...STAFF_LOA_ROLE_IDS,...Object.values(settings.roles||{}).filter(Boolean)])];
+  const roleIds=[...new Set(STAFF_LOA_ROLE_IDS)];
   const staffRoles=(await Promise.all(roleIds.map(id=>guild.roles.fetch(id).catch(()=>null)))).filter(Boolean);
   if(!staffRoles.length) throw new Error('No eligible staff roles were found; LOA channel permissions were not changed.');
   const staffOverwrites=[
@@ -2442,20 +2442,19 @@ async function ensureStaffLOAPanel() {
   ];
   await review.permissionOverwrites.set(reviewOverwrites,'Restrict staff LOA reviews to designated reviewers and bot');
   const panel=embed('✦ SOLACECORE • STAFF LEAVE PORTAL',
-    '**Your staff leave, managed properly.**\n'+
-    'Submit a request, track its progress and withdraw a pending request — all from this panel.\n\n'+
-    '**WHAT YOU CAN DO**\n'+
-    '• Submit planned or urgent leave with start/end dates.\n'+
-    '• Add a reason privately; never post personal details in chat.\n'+
-    '• View your recent requests and their decisions.\n'+
-    '• Withdraw a request while it is still pending.\n'+
-    '• Receive private updates when management reviews it.\n'+
-    '• Check leave guidelines and date/time requirements.\n\n'+
-    '**HOW REVIEWS WORK**\n'+
-    'Your request is sent to the private management queue. Reviewers can approve, decline, ask for more information, add private notes and inspect your leave history. Every decision is recorded.\n\n'+
-    '**PLEASE NOTE**\n'+
-    'A submitted request is not automatically approved. Use ISO date/time with a timezone (example: 2027-01-02T09:00:00+05:30). Keep reasons concise and avoid sensitive information.',
-    0x263b57).setFooter({text:'SolaceCore Staff Operations • '+marker});
+    '**Need time away from staff duties? Submit it here — privately.**\\n'+
+    'No public messages or ticket needed. Use the buttons below; the bot guides you through each step.\\n\\n'+
+    '**① REQUEST LEAVE**\\n'+
+    'Choose your start date, expected return date and a short reason in the private form.\\n\\n'+
+    '**② TRACK YOUR REQUEST**\\n'+
+    'Open **My requests** to see pending, approved, declined or withdrawn requests. You can withdraw a request while it is still pending.\\n\\n'+
+    '**③ WAIT FOR CONFIRMATION**\\n'+
+    'Management reviews requests in a private queue. You will receive a DM when a decision is made. A request is not approved until you receive confirmation.\\n\\n'+
+    '**DATE FORMAT**\\n'+
+    'Use date + time + timezone, for example: `2027-01-02T09:00:00+05:30`. If you do not know your return date, leave it blank.\\n\\n'+
+    '**PRIVACY**\\n'+
+    'Keep the reason brief. Do not include passwords, login codes or sensitive personal details.',
+    0x263b57).setFooter({text:'SolaceCore Staff Operations • '+marker+' • Staff-only portal'});
   const rows=[new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId('sc_loa_request').setLabel('Request leave').setEmoji('📝').setStyle(ButtonStyle.Primary),
     new ButtonBuilder().setCustomId('sc_loa_mine').setLabel('My requests').setEmoji('📂').setStyle(ButtonStyle.Secondary),
@@ -2477,22 +2476,27 @@ async function ensureStaffApplicationPanel() {
   if(!channel||!channel.isTextBased()||!channel.guild||channel.guild.id!==guildId) throw new Error('Staff application panel destination '+channelId+' is missing, not a text channel, or belongs to another server.');
   const permissions=channel.permissionsFor(client.user);
   if(!permissions?.has(PermissionFlagsBits.ViewChannel)||!permissions?.has(PermissionFlagsBits.SendMessages)||!permissions?.has(PermissionFlagsBits.EmbedLinks)) throw new Error('Bot needs View Channel, Send Messages, and Embed Links in staff application panel channel '+channelId+'.');
-  const panel=embed('✦ SOLACECORE • STAFF RECRUITMENT',
-    '╭・**BUILD THE COMMUNITY. SHAPE THE EXPERIENCE.**\n'+
-    '│ We are opening applications across the SolaceCore network. Bring your skills, ideas and reliability — there is a place for people who want to contribute.\n'+
-    '╰・**No previous staff experience is required for every team.**',
+  const panel=embed('✦ SOLACECORE • JOIN THE STAFF TEAM',
+    '**Got a skill, an idea or time to help the community? There may be a place for you.**\\n'+
+    'Choose a team, answer a few guided questions in DMs, then track your application from this panel.\\n\\n'+
+    '**HOW TO APPLY**\\n'+
+    '**1.** Press **Apply for a role** and choose the closest team.\\n'+
+    '**2.** Open your DMs from SolaceCore and answer one question at a time.\\n'+
+    '**3.** Your answers save as you go — you do not need to finish in one sitting.\\n'+
+    '**4.** Use **My application** to check your current status.\\n\\n'+
+    '**NO EXPERIENCE? THAT IS OKAY.**\\n'+
+    'Some teams welcome beginners. Be honest about what you know, what you are learning and how you can contribute.',
     0x263b57
   ).addFields(
-    {name:'✧ CHOOSE YOUR PATH',value:'🛡️ **Discord Staff**  •  ⛏️ **Minecraft Staff**  •  💻 **Developer**\n🏗️ **Builder**  •  🎨 **Designer**  •  🎬 **Media & Content**\n🎉 **Event Team**  •  🎧 **Support Team**  •  🤝 **Community & Partnerships**\n✨ **Other Skills**',inline:false},
-    {name:'✧ HOW RECRUITMENT WORKS',value:'**01** Pick the team that fits your skills.\n**02** Answer private, role-specific questions in DMs.\n**03** Reviewers assess your application and may request more information.\n**04** Shortlisted candidates may receive a private interview.\n**05** Management shares the final decision and next steps.',inline:false},
-    {name:'✧ WHAT WE VALUE',value:'Fair judgement • Clear communication • Teamwork • Reliability • Respect • Willingness to learn',inline:false},
-    {name:'✧ BEFORE YOU APPLY',value:'Keep answers honest and in your own words. Share only public portfolio links where relevant. Never send passwords, login codes or private account details. Applying does not guarantee a position.',inline:false}
-  ).setFooter({text:'SOLACECORE RECRUITMENT • Private applications • One community. One experience.'});
+    {name:'✧ PICK THE TEAM THAT FITS YOU',value:'🛡️ **Discord Staff** · ⛏️ **Minecraft Staff** · 💻 **Developer**\\n🏗️ **Builder** · 🎨 **Designer** · 🎬 **Media & Content**\\n🎉 **Event Team** · 🎧 **Support Team** · 🤝 **Community & Partnerships**\\n✨ **Other Skills**',inline:false},
+    {name:'✧ WHAT HAPPENS NEXT?',value:'Your application is reviewed privately. Reviewers may ask a follow-up question or invite you to an interview. You will be notified when your status changes.',inline:false},
+    {name:'✧ QUICK REMINDERS',value:'Use your own words • Be respectful and truthful • Share only public portfolio links • Never send passwords or login codes • Applying does not guarantee a position.',inline:false}
+  ).setFooter({text:'SOLACECORE RECRUITMENT • '+marker+' • Private applications'});
   const categoryEmbed=embed('✦ TEAMS & OPPORTUNITIES',STAFF_APPLICATION_CATEGORIES.map(c=>c.emoji+' **'+c.label+'** — '+c.description).join('\n'),0x1d2d45).setFooter({text:'Choose Start Application to see the category selector.'});
   const rows=[new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId('sc_staff_apply_open').setLabel('Start Application').setStyle(ButtonStyle.Success).setEmoji('✨'),
-    new ButtonBuilder().setCustomId('sc_staff_status').setLabel('My Application').setStyle(ButtonStyle.Primary).setEmoji('📨'),
-    new ButtonBuilder().setCustomId('sc_staff_apply_guidelines').setLabel('Guidelines').setStyle(ButtonStyle.Secondary).setEmoji('📖')
+    new ButtonBuilder().setCustomId('sc_staff_apply_open').setLabel('Apply for a role').setStyle(ButtonStyle.Success).setEmoji('✨'),
+    new ButtonBuilder().setCustomId('sc_staff_status').setLabel('My application').setStyle(ButtonStyle.Primary).setEmoji('📨'),
+    new ButtonBuilder().setCustomId('sc_staff_apply_guidelines').setLabel('Application guide').setStyle(ButtonStyle.Secondary).setEmoji('📖')
   )];
   const recent=await channel.messages.fetch({limit:100});
   const matches=[...recent.values()].filter(m=>m.author.id===client.user.id&&m.embeds.some(e=>e.footer?.text?.includes(marker)));
