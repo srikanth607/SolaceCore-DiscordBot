@@ -2490,9 +2490,13 @@ async function ensureStaffLOAPanel() {
     new ButtonBuilder().setCustomId('sc_loa_policy').setLabel('Guidelines').setEmoji('📖').setStyle(ButtonStyle.Secondary)
   )];
   const recent=await channel.messages.fetch({limit:100});
-  const matches=[...recent.values()].filter(m=>m.author.id===client.user.id&&m.embeds.some(e=>(e.footer?.text||'').includes('solacecore-staff-loa-panel-')));
+  const matches=[...recent.values()].filter(m=>m.author.id===client.user.id&&(
+    m.embeds.some(e=>(e.footer?.text||'').includes('solacecore-staff-loa-panel-')||e.title?.includes('STAFF LEAVE PORTAL'))||
+    m.components.some(r=>r.components.some(b=>['sc_loa_request','sc_loa_mine','sc_loa_policy'].includes(b.customId)))
+  ));
   const existing=matches.shift();
-  const message=existing?await existing.edit({embeds:[panel],components:rows,allowedMentions:{parse:[]}}):await channel.send({embeds:[panel],components:rows,allowedMentions:{parse:[]}});
+  const payload={embeds:[panel],components:rows,allowedMentions:{parse:[]}};
+  const message=existing?await existing.edit(payload):await channel.send(payload);
   if(!message.pinned) await message.pin('Pin the interactive SolaceCore staff leave portal');
   for(const duplicate of matches) await duplicate.delete().catch(()=>{});
   console.log('[SolaceCore Discord] Interactive staff LOA portal synced and pinned in '+channelId+'; private reviews routed to 1588228595640176670; '+staffRoles.length+' staff roles enabled.');
