@@ -146,7 +146,7 @@ export function installDevelopmentHub(client,supabase,guildId,logError=()=>{}) {
       const rows=[];
       for(let n=0;n<buttons.length;n+=3) rows.push(new ActionRowBuilder().addComponents(buttons.slice(n,n+3)));
       const recent=await channel.messages.fetch({limit:50});
-      const old=[...recent.values()].find(m=>m.author.id===client.user.id&&m.embeds.some(e=>e.footer?.text?.includes(marker)));
+      const old=[...recent.values()].find(m=>m.author.id===client.user.id&&m.embeds.some(e=>(e.footer?.text?.includes(marker)||e.footer?.text?.includes('solace-staff-operations-'+key+'-v1'))));
       if(old) await old.edit({embeds:[panel],components:rows,allowedMentions:{parse:[]}});
       else await channel.send({embeds:[panel],components:rows,allowedMentions:{parse:[]}});
       synced++;
