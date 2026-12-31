@@ -824,14 +824,30 @@ async function sendStaffApplicationDM(user,applicationId,applicationType,index) 
   await user.send({embeds:[questionEmbed]});
 }
 
-function staffApplicationReviewEmbeds(app,answers,applicationType='Discord Staff') {
+function staffApplicationReviewEmbeds(app,answers,applicationType='Discord Staff',revealAnswers=false) {
   const questions=getStaffApplicationQuestions(applicationType);
-  const embeds=[embed('New staff application • Submitted','**Applicant:** <@'+app.discord_user_id+'>\\n**Discord:** '+clean(app.discord_tag,80)+'\\n**Application category:** '+clean(applicationType,80)+'\\n**Minecraft:** '+clean(answers.minecraft_username,16)+'\\n**Preferred role:** '+clean(answers.preferred_role,80)+'\\n**Status:** SUBMITTED\\n**Application ID:** '+app.id,0x3498db)];
-  for(let start=0;start<questions.length;start+=5) {
-    const part=questions.slice(start,start+5);
-    const e=embed('Application answers • '+(start+1)+'–'+Math.min(start+5,questions.length),'Answers submitted by <@'+app.discord_user_id+'>.',0x263b57);
-    e.addFields(part.map(q=>({name:q.title,value:clean(answers[q.key]||'No answer',950)||'No answer',inline:false})));
-    embeds.push(e);
+  const embeds=[embed('Staff application • '+(revealAnswers?'Private answer review':'New submission'),
+    '**Applicant:** <@'+app.discord_user_id+'>\\n**Discord:** '+clean(app.discord_tag,80)+
+    '\\n**Category:** '+clean(applicationType,80)+
+    '\\n**Preferred role:** '+clean(answers.preferred_role||app.position||applicationType,80)+
+    '\\n**Minecraft:** '+clean(answers.minecraft_username||'Not provided',16)+
+    '\\n**Status:** '+clean(app.status||'SUBMITTED',40)+
+    '\\n**Application ID:** '+app.id+
+    (revealAnswers?'\\n\\n**Private reviewer view — do not share outside the recruitment team.**':'\\n\\n**Answers are hidden. Use the View full answers button to reveal them privately.**'),
+    0x263b57)];
+  if(revealAnswers) {
+    for(let start=0;start<questions.length;start+=5) {
+      const part=questions.slice(start,start+5);
+      const e=embed('Private answers • '+(start+1)+'–'+Math.min(start+5,questions.length),'Answers submitted by <@'+app.discord_user_id+'>.',0x1d2d45);
+      e.addFields(part.map(q=>({name:q.title,value:clean(answers[q.key]||'No answer',950)||'No answer',inline:false})));
+      embeds.push(e);
+    }
+    const extra=Object.entries(answers||{}).filter(([key])=>!questions.some(q=>q.key===key)&&key!=='minecraft_username'&&key!=='preferred_role');
+    if(extra.length) {
+      const e=embed('Additional application information','Other submitted details.',0x1d2d45);
+      e.addFields(extra.slice(0,10).map(([key,value])=>({name:clean(key.replace(/_/g,' '),200),value:clean(value,950)||'No answer',inline:false})));
+      embeds.push(e);
+    }
   }
   return embeds;
 }
@@ -1206,7 +1222,7 @@ Your completed application goes to the private staff review channel. Shortlisted
     const {data:app,error}=await supabase.from('discord_staff_applications').select('id,discord_user_id,discord_tag,application_type,position,answers').eq('id',applicationId).eq('guild_id',i.guildId).maybeSingle();
     if(error) throw error;
     if(!app) return i.reply({content:'Application not found.',ephemeral:true});
-    const answerEmbeds=staffApplicationReviewEmbeds(app,app.answers||{},app.application_type||'Discord Staff');
+    const answerEmbeds=staffApplicationReviewEmbeds(app,app.answers||{},app.application_type||'Discord Staff',true);
     return i.reply({embeds:answerEmbeds,ephemeral:true});
   }
   if(i.isButton()&&i.customId.startsWith('sc_interview_close_')) {
@@ -2089,6 +2105,19 @@ async function ensureStaffPanelCategory() {
   }
   const staffRole=await guild.roles.fetch(configuredStaffRoleId).catch(()=>null);
   if(!staffRole) throw new Error('Configured staff role is missing: '+configuredStaffRoleId);
+  const teamRoleIds={
+    'Minecraft Staff':'1588221823055823080',
+    'Builder':'1588221824490147983',
+    'Designer':'1588221826046103723',
+    'Event Team':'1588221827996713071',
+    'Other Staff':'1588221829951135846'
+  };
+  const teamRoleOverwrites=[];
+  for(const [name,id] of Object.entries(teamRoleIds)) {
+    const role=await guild.roles.fetch(id).catch(()=>null);
+    if(!role) { console.warn('[SolaceCore Discord] Team role missing; skipped permissions for '+name+' ('+id+').'); continue; }
+    teamRoleOverwrites.push({id:role.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.EmbedLinks,PermissionFlagsBits.AttachFiles]});
+  }
   const staffOverwrites=[
     {id:guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},
     {id:staffRole.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.EmbedLinks,PermissionFlagsBits.AttachFiles,PermissionFlagsBits.UseApplicationCommands]},
@@ -2112,7 +2141,9 @@ async function ensureStaffPanelCategory() {
           ...applicationReviewerRoles.map(role=>({id:role.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.EmbedLinks,PermissionFlagsBits.AttachFiles]})),
           {id:client.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.ManageChannels,PermissionFlagsBits.ManageMessages,PermissionFlagsBits.EmbedLinks]}
         ]
-      : staffOverwrites;
+      : definition.key==='staffNotesChannelId'
+        ? [...staffOverwrites,...teamRoleOverwrites]
+        : staffOverwrites;
     let channel=definition.channelId?await guild.channels.fetch(definition.channelId).catch(()=>null):null;
     if(channel&&(!channel.isTextBased()||channel.type!==ChannelType.GuildText||channel.guildId!==guildId)) throw new Error('Configured staff application review destination is not a text channel in this server: '+definition.channelId);
     if(!channel) channel=guild.channels.cache.find(c=>c.type===ChannelType.GuildText&&c.parentId===categoryId&&c.name===definition.name);
