@@ -6,6 +6,7 @@ import {
 import { createClient } from '@supabase/supabase-js';
 import { installAdvancedFeatures } from './advanced-features.js';
 import { installDevelopmentHub } from './staff-operations.js';
+import { installStaffQuotas } from './staff-quotas.js';
 
 const env = process.env;
 const supabaseSecret = env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY;
@@ -2649,6 +2650,7 @@ async function syncBotHeartbeat() {
 
 installAdvancedFeatures(client,supabase,guildId,env.DISCORD_BOT_TOKEN,logError);
 installDevelopmentHub(client,supabase,guildId,logError);
+installStaffQuotas(client,supabase,guildId,env.DISCORD_BOT_TOKEN,logError);
 
 client.once('clientReady',async()=>{
   console.log(`[SolaceCore Discord] Online as ${client.user.tag}`);
