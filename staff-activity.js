@@ -20,7 +20,7 @@ function weekStartIST(now=new Date()) {
 }
 function isLaunched() { return istParts().year+'-'+istParts().month+'-'+istParts().day >= LAUNCH_DATE; }
 function isEligible(member) {
-  return Boolean(member && (member.roles.cache.some(r=>STAFF_ROLE_IDS.has(r.id)) || member.permissions.has(PermissionFlagsBits.Administrator)) &&
+  return Boolean(member && member.roles.cache.some(r=>STAFF_ROLE_IDS.has(r.id)) &&
     !member.roles.cache.some(r=>OWNER_ROLE_IDS.has(r.id)));
 }
 function button(id,label,emoji,style=ButtonStyle.Secondary) {
@@ -52,11 +52,11 @@ export function installStaffActivity(client,supabase,guildId,logError=()=>{}) {
       '**This week** · '+week+' (India Standard Time)',
       '**Confirmed** · '+checked.size+' / '+members.length,
       '**Awaiting check-in** · '+pending.length,
-      launched?(checked.size?members.filter(m=>checked.has(m.id)).map(m=>'• <@'+m.id+'>').join('\\n'):'_No check-ins recorded yet._'):'_Check-ins are not open yet._',
+      launched?(checked.size?members.filter(m=>checked.has(m.id)).map(m=>'• <@'+m.id+'>').join('\n'):'_No check-ins recorded yet._'):'_Check-ins are not open yet._',
       '',
       'Use the buttons for your own status, team overview, pending list, history and rules.',
       '_Owners and Co-Owners are exempt. One confirmation per staff member per week._'
-    ].join('\\n');
+    ].join('\n');
     const embed=new EmbedBuilder().setColor(0x263b57).setTitle('✦ SOLACECORE • STAFF ACTIVITY')
       .setDescription(description).addFields(
         {name:'📌 CHECK-IN',value:'Confirm once per week. Your timestamp is saved privately.',inline:true},
@@ -123,7 +123,7 @@ export function installStaffActivity(client,supabase,guildId,logError=()=>{}) {
       }
       if(action==='status') {
         const rows=isLaunched()?await getCheckins(week):[],mine=rows.find(x=>x.discord_user_id===i.user.id);
-        return privateReply(i,'👤 My Check-in',!isLaunched()?'Check-ins open on Monday, 4 January 2027.':mine?'✅ **Confirmed for this week.**\\nRecorded: <t:'+Math.floor(new Date(mine.created_at).getTime()/1000)+':F>':'⏳ **Not checked in yet.** Use Confirm Active before the week ends.');
+        return privateReply(i,'👤 My Check-in',!isLaunched()?'Check-ins open on Monday, 4 January 2027.':mine?'✅ **Confirmed for this week.**\nRecorded: <t:'+Math.floor(new Date(mine.created_at).getTime()/1000)+':F>':'⏳ **Not checked in yet.** Use Confirm Active before the week ends.');
       }
       if(action==='history') {
         const since=new Date(new Date(week+'T00:00:00+05:30').getTime()-28*86400000).toISOString();
@@ -131,10 +131,10 @@ export function installStaffActivity(client,supabase,guildId,logError=()=>{}) {
           .eq('guild_id',guildId).eq('discord_user_id',i.user.id).eq('action','STAFF_ATTENDANCE_CONFIRM')
           .gte('created_at',since).order('created_at',{ascending:false}).limit(20);
         if(error) throw error;
-        const history=(data||[]).map(x=>'• <t:'+Math.floor(new Date(x.created_at).getTime()/1000)+':d> — confirmed').join('\\n');
+        const history=(data||[]).map(x=>'• <t:'+Math.floor(new Date(x.created_at).getTime()/1000)+':d> — confirmed').join('\n');
         return privateReply(i,'🗓️ My Recent Check-ins',history||'No check-ins recorded in the last four weeks.');
       }
-      if(action==='rules') return privateReply(i,'📜 Activity Rules','• Confirm active once per week.\\n• Check-ins begin Monday, 4 January 2027 (IST).\\n• One confirmation per person per week.\\n• Owners and Co-Owners are exempt.\\n• This is a weekly attendance confirmation, not a message quota.\\n• No automatic role changes or demotions.');
+      if(action==='rules') return privateReply(i,'📜 Activity Rules','• Confirm active once per week.\n• Check-ins begin Monday, 4 January 2027 (IST).\n• One confirmation per person per week.\n• Owners and Co-Owners are exempt.\n• This is a weekly attendance confirmation, not a message quota.\n• No automatic role changes or demotions.');
       if(action==='help') return privateReply(i,'❔ Staff Activity Help','Use **Confirm Active** once a week. **My Check-in** shows your current status; **My History** shows your recent confirmations. Team lists and overview are private to the staff member viewing them.');
       if(action==='refresh') {
         await refresh();
@@ -143,10 +143,10 @@ export function installStaffActivity(client,supabase,guildId,logError=()=>{}) {
       if(!isLaunched()) return privateReply(i,'✦ Staff Activity','The system opens on Monday, 4 January 2027 at 12:00 AM IST.');
       const [rows,members]=await Promise.all([getCheckins(week),eligibleMembers()]);
       const checked=new Set(rows.map(x=>x.discord_user_id)),pending=members.filter(m=>!checked.has(m.id));
-      if(action==='overview') return privateReply(i,'📊 Team Overview','**Week:** '+week+' (IST)\\n**Eligible staff:** '+members.length+'\\n**Checked in:** '+checked.size+'\\n**Pending:** '+pending.length+'\\n**Completion:** '+(members.length?Math.round(checked.size/members.length*100):0)+'%');
-      if(action==='checked') return privateReply(i,'☑️ Checked In ('+checked.size+')',members.filter(m=>checked.has(m.id)).map(m=>'• '+m.displayName).join('\\n')||'No staff have checked in yet.');
-      if(action==='pending') return privateReply(i,'⏳ Pending Staff ('+pending.length+')',pending.map(m=>'• '+m.displayName).join('\\n')||'Everyone has checked in.');
-      if(action==='directory') return privateReply(i,'👥 Eligible Staff Directory',members.map(m=>'• '+m.displayName).join('\\n')||'No eligible staff found.');
+      if(action==='overview') return privateReply(i,'📊 Team Overview','**Week:** '+week+' (IST)\n**Eligible staff:** '+members.length+'\n**Checked in:** '+checked.size+'\n**Pending:** '+pending.length+'\n**Completion:** '+(members.length?Math.round(checked.size/members.length*100):0)+'%');
+      if(action==='checked') return privateReply(i,'☑️ Checked In ('+checked.size+')',members.filter(m=>checked.has(m.id)).map(m=>'• '+m.displayName).join('\n')||'No staff have checked in yet.');
+      if(action==='pending') return privateReply(i,'⏳ Pending Staff ('+pending.length+')',pending.map(m=>'• '+m.displayName).join('\n')||'Everyone has checked in.');
+      if(action==='directory') return privateReply(i,'👥 Eligible Staff Directory',members.map(m=>'• '+m.displayName).join('\n')||'No eligible staff found.');
       return i.reply({content:'Unknown Staff Activity action.',ephemeral:true});
     } catch(e) {
       logError('weekly staff activity interaction',e);
