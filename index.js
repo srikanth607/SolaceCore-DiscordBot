@@ -2296,7 +2296,7 @@ async function syncWeeklyStaffActivity() {
     .addFields({name:'Report rules',value:'Owner and Co-Owner activity is excluded. This report is visible for 24 hours, then automatically removed.'})
     .setFooter({text:marker+' • SolaceCore Staff Operations'});
   await channel.send({embeds:[report],allowedMentions:{parse:[]}});
-  console.log('[SolaceCore StaffOps] Weekly activity report posted in #handover; expires after 24 hours; Owner and Co-Owner excluded.');
+  console.log('[SolaceCore StaffOps] Weekly activity report posted in #staff-activity; expires after 24 hours; Owner and Co-Owner excluded.');
 }
 
 async function ensureStaffPanelCategory() {
