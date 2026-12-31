@@ -172,7 +172,7 @@ export function installStaffQuotas(client,supabase,guildId,token,logError=()=>{}
       if(!announcement) return i.reply({content:'That announcement message could not be found.',ephemeral:true});
       const text=[announcement.content,...announcement.embeds.map(e=>[e.title,e.description,...(e.fields||[]).flatMap(f=>[f.name,f.value])].filter(Boolean).join(' '))].join(' ');
       const invite=extractInvite(text);
-      if(!invite||!text.toLowerCase().includes(partnerName.toLowerCase())||!/(accepted|approved|official partner|partnership)/i.test(text))
+      if(!invite||!text.toLowerCase().includes(partnerName.toLowerCase())||!/(accepted|approved|official(?:ly)? partner)/i.test(text))
         return i.reply({content:'The linked announcement must name the partner, include its Discord invite, and clearly indicate an accepted/approved/official partnership.',ephemeral:true});
       const {error}=await supabase.from('discord_staff_quota_partnerships').insert({
         guild_id:guildId,discord_user_id:target.id,partner_name:partnerName,invite_url:invite,announcement_url:link,
