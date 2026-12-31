@@ -680,7 +680,7 @@ async function createTicket(interaction, topic, category='general') {
     ticketRecordCreated=true;
     await syncTicketChannelMeta(channel,{status:'OPEN',priority:'NORMAL',category,claimed_by:null});
     const ticketPanelEmbed=embed('🎫 Support Ticket',
-      '**Opened by:** '+interaction.user+'\\n**Topic:** '+clean(topic,100)+'\\n**Category:** '+clean(category,80)+'\\n**Status:** 🟢 OPEN\\n**Priority:** 🔵 Normal\\n**Claimed by:** Not claimed\\n\\nPlease describe your issue clearly and include relevant screenshots or error messages. A staff member will respond here. Never share passwords, login codes or payment details.');
+      '**Opened by:** '+interaction.user+'\n**Topic:** '+clean(topic,100)+'\n**Category:** '+clean(category,80)+'\n**Status:** 🟢 OPEN\n**Priority:** 🔵 Normal\n**Claimed by:** Not claimed\n\nPlease describe your issue clearly and include relevant screenshots or error messages. A staff member will respond here. Never share passwords, login codes or payment details.');
     const ticketControls=new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId('solace_ticket_claim').setLabel('Claim').setEmoji('🙋').setStyle(ButtonStyle.Success),
       new ButtonBuilder().setCustomId('solace_ticket_details').setLabel('Details').setEmoji('📋').setStyle(ButtonStyle.Secondary),
@@ -821,7 +821,7 @@ async function sendStaffApplicationDM(user,applicationId,applicationType,index) 
   const questions=getStaffApplicationQuestions(applicationType),q=questions[index];
   if(!q) return;
   const progress=Math.round(((index+1)/questions.length)*100);
-  const questionEmbed=embed(applicationType+' application • '+(index+1)+'/'+questions.length,'**Progress:** '+progress+'%\\n\\n'+q.prompt+'\\n\\n**Reply to this DM with your answer.**'+(q.key==='final_note'?' Type **SKIP** if you have nothing to add.':'')+'\\n\\nType `!cancel` or use the button below to cancel at any time.',0x263b57);
+  const questionEmbed=embed(applicationType+' application • '+(index+1)+'/'+questions.length,'**Progress:** '+progress+'%\n\n'+q.prompt+'\n\n**Reply to this DM with your answer.**'+(q.key==='final_note'?' Type **SKIP** if you have nothing to add.':'')+'\n\nType `!cancel` or use the button below to cancel at any time.',0x263b57);
   questionEmbed.setFooter({text:'SolaceCore • Your answers are saved privately.'});
   const controls=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sc_staff_cancel_'+applicationId).setLabel('Cancel application').setEmoji('✖️').setStyle(ButtonStyle.Danger));
   await user.send({embeds:[questionEmbed],components:[controls]});
@@ -830,13 +830,13 @@ async function sendStaffApplicationDM(user,applicationId,applicationType,index) 
 function staffApplicationReviewEmbeds(app,answers,applicationType='Discord Staff',revealAnswers=false) {
   const questions=getStaffApplicationQuestions(applicationType);
   const embeds=[embed('Staff application • '+(revealAnswers?'Private answer review':'New submission'),
-    '**Applicant:** <@'+app.discord_user_id+'>\\n**Discord:** '+clean(app.discord_tag,80)+
-    '\\n**Category:** '+clean(applicationType,80)+
-    '\\n**Preferred role:** '+clean(answers.preferred_role||app.position||applicationType,80)+
-    '\\n**Minecraft:** '+clean(answers.minecraft_username||'Not provided',16)+
-    '\\n**Status:** '+clean(revealAnswers?(app.status||'SUBMITTED'):'SUBMITTED',40)+
-    '\\n**Application ID:** '+app.id+
-    (revealAnswers?'\\n\\n**Private reviewer view — do not share outside the recruitment team.**':'\\n\\n**Answers are hidden. Use the View full answers button to reveal them privately.**'),
+    '**Applicant:** <@'+app.discord_user_id+'>\n**Discord:** '+clean(app.discord_tag,80)+
+    '\n**Category:** '+clean(applicationType,80)+
+    '\n**Preferred role:** '+clean(answers.preferred_role||app.position||applicationType,80)+
+    '\n**Minecraft:** '+clean(answers.minecraft_username||'Not provided',16)+
+    '\n**Status:** '+clean(revealAnswers?(app.status||'SUBMITTED'):'SUBMITTED',40)+
+    '\n**Application ID:** '+app.id+
+    (revealAnswers?'\n\n**Private reviewer view — do not share outside the recruitment team.**':'\n\n**Answers are hidden. Use the View full answers button to reveal them privately.**'),
     0x263b57)];
   if(revealAnswers) {
     for(let start=0;start<questions.length;start+=5) {
@@ -1166,7 +1166,7 @@ async function handleInteraction(i) {
     if(!isReviewer) return i.reply({content:'Only authorised reviewers can view application history.',ephemeral:true});
     const {data:rows,error}=await supabase.from('discord_staff_application_activity').select('action,actor_user_id,details,created_at').eq('guild_id',i.guildId).eq('application_id',id).order('created_at',{ascending:false}).limit(12);
     if(error) throw error;
-    const body=(rows||[]).map(x=>'• **'+clean(x.action,50)+'** — <@'+x.actor_user_id+'> • <t:'+Math.floor(new Date(x.created_at).getTime()/1000)+':R>'+((x.details?.note||x.details?.summary||x.details?.question)?'\\n'+clean(x.details.note||x.details.summary||x.details.question,220):'')).join('\\n')||'No recorded actions yet.';
+    const body=(rows||[]).map(x=>'• **'+clean(x.action,50)+'** — <@'+x.actor_user_id+'> • <t:'+Math.floor(new Date(x.created_at).getTime()/1000)+':R>'+((x.details?.note||x.details?.summary||x.details?.question)?'\n'+clean(x.details.note||x.details.summary||x.details.question,220):'')).join('\n')||'No recorded actions yet.';
     return i.reply({ephemeral:true,embeds:[embed('Application activity history',body,0x5865f2)]});
   }
   if(i.isModalSubmit()&&['sc_staff_modal_note_','sc_staff_modal_ask_','sc_staff_modal_score_'].some(p=>i.customId.startsWith(p))) {
@@ -1179,7 +1179,7 @@ async function handleInteraction(i) {
     if(!app) return i.reply({content:'Application not found.',ephemeral:true});
     if(prefix==='sc_staff_modal_note_') {
       const note=clean(i.fields.getTextInputValue('body'),1500);
-      const {error:e}=await supabase.from('discord_staff_applications').update({reviewer_notes:(app.reviewer_notes?app.reviewer_notes+'\\n':'')+'['+new Date().toISOString()+'] '+i.user.tag+': '+note,updated_at:new Date().toISOString()}).eq('id',id);
+      const {error:e}=await supabase.from('discord_staff_applications').update({reviewer_notes:(app.reviewer_notes?app.reviewer_notes+'\n':'')+'['+new Date().toISOString()+'] '+i.user.tag+': '+note,updated_at:new Date().toISOString()}).eq('id',id);
       if(e) throw e;
       await supabase.from('discord_staff_application_activity').insert({guild_id:i.guildId,application_id:id,actor_user_id:i.user.id,action:'INTERNAL_NOTE',details:{note}});
       return i.reply({content:'Private reviewer note saved. It is not sent to the applicant.',ephemeral:true});
@@ -1188,7 +1188,7 @@ async function handleInteraction(i) {
       const question=clean(i.fields.getTextInputValue('body'),1000);
       const applicant=await client.users.fetch(app.discord_user_id).catch(()=>null);
       if(!applicant) return i.reply({content:'Could not DM the applicant. Their privacy settings may block messages.',ephemeral:true});
-      await applicant.send({embeds:[embed('SolaceCore • More information requested','The review team has a follow-up question about your application.\\n\\n'+question+'\\n\\nReply to this DM with your answer.',0x3498db)]});
+      await applicant.send({embeds:[embed('SolaceCore • More information requested','The review team has a follow-up question about your application.\n\n'+question+'\n\nReply to this DM with your answer.',0x3498db)]});
       await supabase.from('discord_staff_application_activity').insert({guild_id:i.guildId,application_id:id,actor_user_id:i.user.id,action:'INFO_REQUESTED',details:{question}});
       return i.reply({content:'Question sent to the applicant by DM.',ephemeral:true});
     }
@@ -1241,7 +1241,7 @@ Your completed application goes to the private staff review channel. Shortlisted
     }).select('id').single();
     if(error) throw error;
     try {
-      await i.user.send({embeds:[embed('SolaceCore • '+applicationType+' application','Thanks for applying to the **'+applicationType+'** team. I will ask you a series of questions here, one at a time. Reply directly to each DM; your answers are saved automatically.\\n\\nYou can take your time. Please do not send passwords, login codes or private account details.',0x263b57)]});
+      await i.user.send({embeds:[embed('SolaceCore • '+applicationType+' application','Thanks for applying to the **'+applicationType+'** team. I will ask you a series of questions here, one at a time. Reply directly to each DM; your answers are saved automatically.\n\nYou can take your time. Please do not send passwords, login codes or private account details.',0x263b57)]});
       await sendStaffApplicationDM(i.user,app.id,applicationType,0);
       return i.editReply({content:'Your **'+applicationType+'** application has started. I have sent the first question to your Discord DMs. Reply to the bot there to continue.'});
     } catch(dmError) {
@@ -1376,7 +1376,7 @@ Your completed application goes to the private staff review channel. Shortlisted
       const reviewMessage=recent?.find(m=>m.author.id===client.user.id&&m.embeds.some(e=>(e.description||'').includes(applicationId)));
       if(reviewMessage) {
         const card=embed('Staff application • INTERVIEW • TICKET CLOSED',
-          '**Applicant:** <@'+app.discord_user_id+'>\\n**Category:** '+clean(app.application_type||'Discord Staff',80)+'\\n**Role:** '+clean(app.position,80)+'\\n**Application ID:** '+applicationId+'\\n**Review status:** **INTERVIEW — TICKET CLOSED**\\n**Interview room:** 🔒 <#'+i.channel.id+'> (closed)',
+          '**Applicant:** <@'+app.discord_user_id+'>\n**Category:** '+clean(app.application_type||'Discord Staff',80)+'\n**Role:** '+clean(app.position,80)+'\n**Application ID:** '+applicationId+'\n**Review status:** **INTERVIEW — TICKET CLOSED**\n**Interview room:** 🔒 <#'+i.channel.id+'> (closed)',
           0x747f8d);
         const controls=new ActionRowBuilder().addComponents(
           new ButtonBuilder().setCustomId('sc_staff_review_'+applicationId+'_REVIEWING').setLabel('Return to review').setStyle(ButtonStyle.Primary),
@@ -1444,14 +1444,14 @@ Your completed application goes to the private staff review channel. Shortlisted
     if(nextStatus==='APPROVED') {
       if(applicant&&staffRole) {
         if(!applicant.roles.cache.has(staffRole.id)) await applicant.roles.add(staffRole,'Accepted SolaceCore staff application '+applicationId);
-        roleNote='\\n**Staff role:** '+staffRole;
+        roleNote='\n**Staff role:** '+staffRole;
       } else if(!staffRole) {
-        roleNote='\\n**Staff role:** No matching Discord role was found. Create a role named **'+clean(app.position||app.application_type||'Staff',80)+'** to enable automatic role assignment.';
+        roleNote='\n**Staff role:** No matching Discord role was found. Create a role named **'+clean(app.position||app.application_type||'Staff',80)+'** to enable automatic role assignment.';
       }
     } else if(nextStatus==='DECLINED') {
       if(applicant&&staffRole&&applicant.roles.cache.has(staffRole.id)) {
         await applicant.roles.remove(staffRole,'Staff application '+applicationId+' declined or acceptance revoked');
-        roleNote='\\n**Staff role:** '+staffRole+' removed.';
+        roleNote='\n**Staff role:** '+staffRole+' removed.';
       }
     }
     const updateData={status:nextStatus};
@@ -1462,7 +1462,7 @@ Your completed application goes to the private staff review channel. Shortlisted
     if(decisionLogError) throw decisionLogError;
     const statusLabel=nextStatus.replace('_',' ');
     const reviewEmbeds=i.message.embeds.map(e=>EmbedBuilder.from(e));
-    reviewEmbeds[0]=embed('Staff application • '+statusLabel,'**Applicant:** <@'+app.discord_user_id+'>\\n**Category:** '+clean(app.application_type||'Discord Staff',80)+'\\n**Role:** '+clean(app.position,80)+'\\n**Application ID:** '+app.id+'\\n**Review status:** **'+statusLabel+'**'+(interviewChannel?'\\n**Interview room:** <#'+interviewChannel.id+'>':'')+roleNote,nextStatus==='APPROVED'?0x2ecc71:nextStatus==='DECLINED'?0xe74c3c:nextStatus==='INTERVIEW'?0x9b59b6:0x3498db);
+    reviewEmbeds[0]=embed('Staff application • '+statusLabel,'**Applicant:** <@'+app.discord_user_id+'>\n**Category:** '+clean(app.application_type||'Discord Staff',80)+'\n**Role:** '+clean(app.position,80)+'\n**Application ID:** '+app.id+'\n**Review status:** **'+statusLabel+'**'+(interviewChannel?'\n**Interview room:** <#'+interviewChannel.id+'>':'')+roleNote,nextStatus==='APPROVED'?0x2ecc71:nextStatus==='DECLINED'?0xe74c3c:nextStatus==='INTERVIEW'?0x9b59b6:0x3498db);
     const reviewControls=new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId('sc_staff_review_'+app.id+'_REVIEWING').setLabel('Reopen review').setStyle(ButtonStyle.Primary),
       new ButtonBuilder().setCustomId('sc_staff_review_'+app.id+'_INTERVIEW').setLabel('Interview').setStyle(ButtonStyle.Secondary),
@@ -1488,7 +1488,7 @@ Your completed application goes to the private staff review channel. Shortlisted
     await i.message.edit({embeds:reviewEmbeds,components:[reviewControls,answerControls,workflowControls,stageControls],allowedMentions:{parse:[]}});
     if(applicant) {
       const message='Your SolaceCore **'+clean(app.application_type||'staff',80)+'** application status has changed to **'+statusLabel+'**.'+(interviewChannel?' Your private interview room is ready in <#'+interviewChannel.id+'>.':'')+(nextStatus==='APPROVED'&&staffRole?' Your staff role has been assigned.':'')+(nextStatus==='DECLINED'?' If you previously received an application role, it has been removed.':'');
-      await applicant.send({content:message+(nextStatus==='DECLINED'?'\\n\\nYou can submit a fresh application when you are ready. Your previous application will remain in the review history.':''),
+      await applicant.send({content:message+(nextStatus==='DECLINED'?'\n\nYou can submit a fresh application when you are ready. Your previous application will remain in the review history.':''),
         components:nextStatus==='DECLINED'?[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sc_staff_reapply').setLabel('Redo application').setEmoji('🔄').setStyle(ButtonStyle.Primary))]:[]}).catch(()=>{});
     }
     if(interviewChannel) return i.followUp({content:'Private interview room ready: '+interviewChannel,ephemeral:true});
@@ -1603,7 +1603,7 @@ Your completed application goes to the private staff review channel. Shortlisted
     const {error:updateError}=await supabase.from('discord_tickets').update({priority:i.values[0]}).eq('channel_id',i.channelId).eq('status','OPEN');
     if(updateError) throw updateError;
     await syncTicketChannelMeta(i.channel,{...ticket,priority:i.values[0]});
-    return i.reply({embeds:[embed('Ticket Priority Updated', '**Status:** OPEN\\n**Priority:** '+labels[i.values[0]]+'\\n**Changed by:** '+i.user+'.')]});
+    return i.reply({embeds:[embed('Ticket Priority Updated', '**Status:** OPEN\n**Priority:** '+labels[i.values[0]]+'\n**Changed by:** '+i.user+'.')]});
   }
   if(i.isButton()&&i.customId==='solace_ticket_close') {
     const {data:ticket,error}=await supabase.from('discord_tickets').select('*').eq('channel_id',i.channelId).eq('status','OPEN').maybeSingle();
