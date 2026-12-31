@@ -1778,7 +1778,7 @@ Your application is private and only the designated application reviewers can ac
         new ButtonBuilder().setCustomId('sc_staff_apply_guidelines').setLabel('Guidelines & Process').setStyle(ButtonStyle.Secondary).setEmoji('📋')
       )];
       const recent=await channel.messages.fetch({limit:100});
-      const marker='solacecore-staff-application-panel-v5';
+      const marker='solacecore-staff-application-panel-v7';
       panel.setFooter({text:'SolaceCore • Staff Applications • '+marker});
       const matches=[...recent.values()].filter(m=>m.author.id===client.user.id&&(m.embeds.some(e=>(e.footer?.text||'').includes('solacecore-staff-application-panel-')||e.title?.includes('Staff Applications'))||m.components.some(r=>r.components.some(b=>b.customId==='sc_staff_apply_open'))));
       const existing=matches.shift();
