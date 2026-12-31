@@ -955,19 +955,25 @@ async function handleInteraction(i) {
     const id=raw.slice(0,split), stage=raw.slice(split+1);
     const isReviewer=i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)||i.memberPermissions?.has(PermissionFlagsBits.Administrator)||STAFF_APPLICATION_REVIEWER_ROLE_IDS.some(r=>i.member?.roles?.cache?.has(r));
     if(!isReviewer) return i.reply({content:'Only authorised application reviewers can update application stages.',ephemeral:true});
-    const stages={SHORTLISTED:'SHORTLISTED',HOLD:'ON_HOLD',SECOND:'SECOND_OPINION',REVIEW:'UNDER_REVIEW'};
+    const stages={SHORTLISTED:'SHORTLISTED',HOLD:'ON_HOLD',SECOND:'SECOND_OPINION',REVIEW:'REVIEWING'};
     const next=stages[stage];
     if(!next) return i.reply({content:'Unknown application stage.',ephemeral:true});
-    const {data:app,error}=await supabase.from('discord_staff_applications').select('id,status,discord_user_id').eq('id',id).eq('guild_id',i.guildId).maybeSingle();
+    const {data:app,error}=await supabase.from('discord_staff_applications').select('id,status,discord_user_id,application_type').eq('id',id).eq('guild_id',i.guildId).maybeSingle();
     if(error) throw error;
     if(!app) return i.reply({content:'Application not found.',ephemeral:true});
     if(['APPROVED','DECLINED','WITHDRAWN'].includes(String(app.status||'').toUpperCase())) return i.reply({content:'This application has a final decision. Reopen it before changing its review stage.',ephemeral:true});
     const {error:updateError}=await supabase.from('discord_staff_applications').update({status:next,updated_at:new Date().toISOString()}).eq('id',id).eq('guild_id',i.guildId);
     if(updateError) throw updateError;
-    const labels={SHORTLISTED:'Shortlisted',ON_HOLD:'Placed on hold',SECOND_OPINION:'Second opinion requested',UNDER_REVIEW:'Returned to review'};
+    const labels={SHORTLISTED:'Shortlisted',ON_HOLD:'Placed on hold',SECOND_OPINION:'Second opinion requested',REVIEWING:'Returned to review'};
     const {error:activityError}=await supabase.from('discord_staff_application_activity').insert({guild_id:i.guildId,application_id:id,actor_user_id:i.user.id,action:next,details:{previous_status:app.status||'SUBMITTED',new_status:next}});
     if(activityError) throw activityError;
-    return i.reply({content:'Application stage updated: **'+labels[next]+'**. The change has been added to its history.',ephemeral:true});
+    const updated=EmbedBuilder.from(i.message.embeds[0]);
+    const desc=updated.data.description||'';
+    updated.setDescription(desc.replace(/\\*\\*Review status:\\*\\*[^\\n]*/,'**Review status:** **'+labels[next]+'**'));
+    await i.message.edit({embeds:[updated],allowedMentions:{parse:[]}}).catch(()=>{});
+    const applicant=await client.users.fetch(app.discord_user_id).catch(()=>null);
+    if(applicant) await applicant.send('Your **'+clean(app.application_type||'staff',70)+'** application is now: **'+labels[next]+'**.').catch(()=>{});
+    return i.reply({content:'Application stage updated: **'+labels[next]+'**. The review card, applicant update and history have been updated.',ephemeral:true});
   }
   if(i.isButton()&&i.customId==='sc_staff_status') {
     const {data:apps,error}=await supabase.from('discord_staff_applications').select('id,application_type,status,created_at,updated_at,application_channel_id').eq('guild_id',i.guildId).eq('discord_user_id',i.user.id).order('created_at',{ascending:false}).limit(5);
