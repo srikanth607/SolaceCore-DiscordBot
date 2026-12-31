@@ -1,7 +1,7 @@
 import { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, PermissionFlagsBits } from 'discord.js';
 
 const CHANNEL_ID = '1588274574032637982';
-const STAFF_ROLE_ID = '1587776567449362512';
+const STAFF_ROLE_IDS = new Set(['1587776567449362512','1576974653933752453','1576974656840138863','1576974678776352848','1576974687240585347','1576974695645847573','1587750613263847445','1588221823055823080']);
 const OWNER_ROLE_IDS = new Set(['1576974641329868941','1576974650695491716']);
 const MARKER = 'solace-weekly-staff-checkin-v1';
 const safe = (v,n=80) => String(v ?? '').replace(/[\u0000-\u001f]/g,' ').trim().slice(0,n);
@@ -15,7 +15,7 @@ function weekStartIST(now = new Date()) {
   return d.toISOString().slice(0,10);
 }
 function isEligible(member) {
-  return Boolean(member && (member.roles.cache.has(STAFF_ROLE_ID) || member.permissions.has(PermissionFlagsBits.Administrator)) &&
+  return Boolean(member && (member.roles.cache.some(r=>STAFF_ROLE_IDS.has(r.id)) || member.permissions.has(PermissionFlagsBits.Administrator)) &&
     !member.roles.cache.some(r=>OWNER_ROLE_IDS.has(r.id)));
 }
 export function installStaffActivity(client,supabase,guildId,logError=()=>{}) {
