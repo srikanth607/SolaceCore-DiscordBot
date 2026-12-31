@@ -949,6 +949,26 @@ async function handleInteraction(i) {
     const menu=new StringSelectMenuBuilder().setCustomId('sc_staff_category_select').setPlaceholder('Choose the team for your new application').addOptions(STAFF_APPLICATION_CATEGORIES.map(c=>({label:c.label,value:c.value,description:c.description,emoji:c.emoji})));
     return i.reply({ephemeral:true,content:'Start a fresh application. Your previous application and its review history will remain available to staff.',components:[new ActionRowBuilder().addComponents(menu)]});
   }
+  if(i.isButton()&&i.customId.startsWith('sc_staff_stage_')) {
+    const raw=i.customId.slice('sc_staff_stage_'.length);
+    const split=raw.lastIndexOf('_');
+    const id=raw.slice(0,split), stage=raw.slice(split+1);
+    const isReviewer=i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)||i.memberPermissions?.has(PermissionFlagsBits.Administrator)||STAFF_APPLICATION_REVIEWER_ROLE_IDS.some(r=>i.member?.roles?.cache?.has(r));
+    if(!isReviewer) return i.reply({content:'Only authorised application reviewers can update application stages.',ephemeral:true});
+    const stages={SHORTLISTED:'SHORTLISTED',HOLD:'ON_HOLD',SECOND:'SECOND_OPINION',REVIEW:'UNDER_REVIEW'};
+    const next=stages[stage];
+    if(!next) return i.reply({content:'Unknown application stage.',ephemeral:true});
+    const {data:app,error}=await supabase.from('discord_staff_applications').select('id,status,discord_user_id').eq('id',id).eq('guild_id',i.guildId).maybeSingle();
+    if(error) throw error;
+    if(!app) return i.reply({content:'Application not found.',ephemeral:true});
+    if(['APPROVED','DECLINED','WITHDRAWN'].includes(String(app.status||'').toUpperCase())) return i.reply({content:'This application has a final decision. Reopen it before changing its review stage.',ephemeral:true});
+    const {error:updateError}=await supabase.from('discord_staff_applications').update({status:next,updated_at:new Date().toISOString()}).eq('id',id).eq('guild_id',i.guildId);
+    if(updateError) throw updateError;
+    const labels={SHORTLISTED:'Shortlisted',ON_HOLD:'Placed on hold',SECOND_OPINION:'Second opinion requested',UNDER_REVIEW:'Returned to review'};
+    const {error:activityError}=await supabase.from('discord_staff_application_activity').insert({guild_id:i.guildId,application_id:id,actor_user_id:i.user.id,action:next,details:{previous_status:app.status||'SUBMITTED',new_status:next}});
+    if(activityError) throw activityError;
+    return i.reply({content:'Application stage updated: **'+labels[next]+'**. The change has been added to its history.',ephemeral:true});
+  }
   if(i.isButton()&&i.customId.startsWith('sc_staff_claim_')) {
     const id=i.customId.slice('sc_staff_claim_'.length);
     const {data:app,error}=await supabase.from('discord_staff_applications').select('id,reviewer_id,status').eq('id',id).eq('guild_id',i.guildId).maybeSingle();
@@ -1105,7 +1125,13 @@ Your completed application goes to the private staff review channel. Shortlisted
       new ButtonBuilder().setCustomId('sc_staff_score_'+app.id).setLabel('Evaluate').setStyle(ButtonStyle.Primary),
       new ButtonBuilder().setCustomId('sc_staff_history_'+app.id).setLabel('History').setStyle(ButtonStyle.Secondary)
     );
-    const posted=await review.send({embeds:reviewEmbeds,components:[reviewButtons,answerButtons,workflowButtons],allowedMentions:{users:[app.discord_user_id]}});
+    const stageButtons=new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('sc_staff_stage_'+app.id+'_SHORTLISTED').setLabel('Shortlist').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId('sc_staff_stage_'+app.id+'_HOLD').setLabel('Hold').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId('sc_staff_stage_'+app.id+'_SECOND').setLabel('Second opinion').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId('sc_staff_stage_'+app.id+'_REVIEW').setLabel('Return to review').setStyle(ButtonStyle.Secondary)
+    );
+    const posted=await review.send({embeds:reviewEmbeds,components:[reviewButtons,answerButtons,workflowButtons,stageButtons],allowedMentions:{users:[app.discord_user_id]}});
     const {data:submitted,error:submitError}=await supabase.from('discord_staff_applications').update({status:'SUBMITTED',current_question:questions.length,minecraft_username:app.answers?.minecraft_username||null,position:app.answers?.preferred_role||app.application_type}).eq('id',app.id).eq('status','DRAFT').select('id').maybeSingle();
     if(submitError||!submitted) {
       await posted.delete().catch(()=>{});
@@ -1265,7 +1291,13 @@ Your completed application goes to the private staff review channel. Shortlisted
       new ButtonBuilder().setCustomId('sc_staff_score_'+app.id).setLabel('Evaluate').setStyle(ButtonStyle.Primary),
       new ButtonBuilder().setCustomId('sc_staff_history_'+app.id).setLabel('History').setStyle(ButtonStyle.Secondary)
     );
-    await i.message.edit({embeds:reviewEmbeds,components:[reviewControls,answerControls,workflowControls],allowedMentions:{parse:[]}});
+    const stageControls=new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('sc_staff_stage_'+app.id+'_SHORTLISTED').setLabel('Shortlist').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId('sc_staff_stage_'+app.id+'_HOLD').setLabel('Hold').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId('sc_staff_stage_'+app.id+'_SECOND').setLabel('Second opinion').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId('sc_staff_stage_'+app.id+'_REVIEW').setLabel('Return to review').setStyle(ButtonStyle.Secondary)
+    );
+    await i.message.edit({embeds:reviewEmbeds,components:[reviewControls,answerControls,workflowControls,stageControls],allowedMentions:{parse:[]}});
     if(applicant) {
       const message='Your SolaceCore **'+clean(app.application_type||'staff',80)+'** application status has changed to **'+statusLabel+'**.'+(interviewChannel?' Your private interview room is ready in <#'+interviewChannel.id+'>.':'')+(nextStatus==='APPROVED'&&staffRole?' Your staff role has been assigned.':'')+(nextStatus==='DECLINED'?' If you previously received an application role, it has been removed.':'');
       await applicant.send({content:message+(nextStatus==='DECLINED'?'\\n\\nYou can submit a fresh application when you are ready. Your previous application will remain in the review history.':''),
