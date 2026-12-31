@@ -82,6 +82,7 @@ export function installDevelopmentHub(client,supabase,guildId,logError=()=>{}) {
    const old=[...recent.values()].find(m=>m.author.id===client.user.id&&m.embeds.some(e=>e.footer?.text?.includes(marker)));
    if(old) await old.edit({embeds:[panel],components:rows,allowedMentions:{parse:[]}});
    else await channel.send({embeds:[panel],components:rows,allowedMentions:{parse:[]}});
+   synced++;
   }
   console.log('[SolaceCore StaffOps] '+synced+'/'+CHANNELS.length+' staff operations panels synced.');
  }
