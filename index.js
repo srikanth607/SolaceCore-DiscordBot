@@ -1136,17 +1136,41 @@ Your completed application goes to the private staff review channel. Shortlisted
       );
       await interviewChannel.send({content:'<@'+app.discord_user_id+'>',embeds:[interviewPanel],components:[interviewControls],allowedMentions:{users:[app.discord_user_id]}});
     }
+    const applicant=await i.guild.members.fetch(app.discord_user_id).catch(()=>null);
+    const roleNames=[clean(app.position,80),clean(app.application_type,80)].filter(Boolean);
+    const normalizeRoleName=value=>String(value||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+    const wantedRoleNames=[...new Set(roleNames.map(normalizeRoleName).filter(Boolean))];
+    const staffRole=i.guild.roles.cache.find(role=>wantedRoleNames.includes(normalizeRoleName(role.name)));
+    let roleNote='';
+    if(nextStatus==='APPROVED') {
+      if(applicant&&staffRole) {
+        if(!applicant.roles.cache.has(staffRole.id)) await applicant.roles.add(staffRole,'Accepted SolaceCore staff application '+applicationId);
+        roleNote='\\n**Staff role:** '+staffRole;
+      } else if(!staffRole) {
+        roleNote='\\n**Staff role:** No matching Discord role was found. Create a role named **'+clean(app.position||app.application_type||'Staff',80)+'** to enable automatic role assignment.';
+      }
+    } else if(nextStatus==='DECLINED') {
+      if(applicant&&staffRole&&applicant.roles.cache.has(staffRole.id)) {
+        await applicant.roles.remove(staffRole,'Staff application '+applicationId+' declined or acceptance revoked');
+        roleNote='\\n**Staff role:** '+staffRole+' removed.';
+      }
+    }
     const updateData={status:nextStatus};
     if(nextStatus==='INTERVIEW'&&interviewChannel) updateData.application_channel_id=interviewChannel.id;
     const {error:updateError}=await supabase.from('discord_staff_applications').update(updateData).eq('id',applicationId).eq('guild_id',i.guildId);
     if(updateError) throw updateError;
     const statusLabel=nextStatus.replace('_',' ');
     const reviewEmbeds=i.message.embeds.map(e=>EmbedBuilder.from(e));
-    reviewEmbeds[0]=embed('Staff application • '+statusLabel,'**Applicant:** <@'+app.discord_user_id+'>\\n**Category:** '+clean(app.application_type||'Discord Staff',80)+'\\n**Role:** '+clean(app.position,80)+'\\n**Application ID:** '+app.id+'\\n**Review status:** **'+statusLabel+'**'+(interviewChannel?'\\n**Interview room:** <#'+interviewChannel.id+'>':''),nextStatus==='APPROVED'?0x2ecc71:nextStatus==='DECLINED'?0xe74c3c:nextStatus==='INTERVIEW'?0x9b59b6:0x3498db);
-    await i.message.edit({embeds:reviewEmbeds,components:i.message.components,allowedMentions:{parse:[]}});
-    const applicant=await client.users.fetch(app.discord_user_id).catch(()=>null);
+    reviewEmbeds[0]=embed('Staff application • '+statusLabel,'**Applicant:** <@'+app.discord_user_id+'>\\n**Category:** '+clean(app.application_type||'Discord Staff',80)+'\\n**Role:** '+clean(app.position,80)+'\\n**Application ID:** '+app.id+'\\n**Review status:** **'+statusLabel+'**'+(interviewChannel?'\\n**Interview room:** <#'+interviewChannel.id+'>':'')+roleNote,nextStatus==='APPROVED'?0x2ecc71:nextStatus==='DECLINED'?0xe74c3c:nextStatus==='INTERVIEW'?0x9b59b6:0x3498db);
+    const reviewControls=new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('sc_staff_review_'+app.id+'_REVIEWING').setLabel('Reopen review').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId('sc_staff_review_'+app.id+'_INTERVIEW').setLabel('Interview').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId('sc_staff_review_'+app.id+'_ON_HOLD').setLabel('Hold').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId('sc_staff_review_'+app.id+(nextStatus==='APPROVED'?'_DECLINED':'_APPROVED')).setLabel(nextStatus==='APPROVED'?'Revoke / Deny':'Accept').setStyle(nextStatus==='APPROVED'?ButtonStyle.Danger:ButtonStyle.Success)
+    );
+    await i.message.edit({embeds:reviewEmbeds,components:[reviewControls],allowedMentions:{parse:[]}});
     if(applicant) {
-      const message='Your SolaceCore **'+clean(app.application_type||'staff',80)+'** application status has changed to **'+statusLabel+'**.'+(interviewChannel?' Your private interview room is ready in <#'+interviewChannel.id+'>.':'');
+      const message='Your SolaceCore **'+clean(app.application_type||'staff',80)+'** application status has changed to **'+statusLabel+'**.'+(interviewChannel?' Your private interview room is ready in <#'+interviewChannel.id+'>.':'')+(nextStatus==='APPROVED'&&staffRole?' Your staff role has been assigned.':'')+(nextStatus==='DECLINED'?' If you previously received an application role, it has been removed.':'');
       await applicant.send(message).catch(()=>{});
     }
     if(interviewChannel) return i.followUp({content:'Private interview room ready: '+interviewChannel,ephemeral:true});
