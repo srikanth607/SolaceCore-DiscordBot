@@ -62,7 +62,8 @@ export function installDevelopmentHub(client,supabase,guildId,logError=()=>{}) {
  async function syncPanels() {
   await new Promise(resolve=>setTimeout(resolve,15000));
   const guild=await client.guilds.fetch(guildId); await guild.channels.fetch();
-  let synced=0;\n  for(const [key,title,description] of CHANNELS) {
+  let synced=0;
+  for(const [key,title,description] of CHANNELS) {
    const channel=guild.channels.cache.find(c=>c.type===ChannelType.GuildText&&c.name===key);
    if(!channel) { console.warn('[SolaceCore StaffOps] Missing channel '+key); continue; }
    const marker='solace-staff-operations-'+key+'-v1';
