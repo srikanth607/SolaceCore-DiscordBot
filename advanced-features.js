@@ -328,9 +328,18 @@ Want your Discord community to become an official SolaceCore partner? Submit an 
 3. If approved, your server is featured in our partner announcements and directory.
 
 **Please note:** Partnerships are reviewed periodically and approval is not guaranteed. Keep your invite active and follow Discord's community guidelines.`);
-        const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sc_partner_apply_info').setLabel('How to apply').setStyle(ButtonStyle.Primary));
-        const msg=await channel.send({embeds:[panel],components:[row],allowedMentions:{parse:[]}});
-        return i.reply({content:'Partner application panel posted in '+channel+' (message '+msg.id+').',ephemeral:true});
+        const marker='solacecore-partner-panel-v1';
+        panel.setFooter({text:'SolaceCore • '+marker});
+        const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sc_partner_apply_info').setLabel('Apply to Partner').setEmoji('🤝').setStyle(ButtonStyle.Primary));
+        const recent=await channel.messages.fetch({limit:100});
+        const matches=[...recent.values()].filter(m=>m.author.id===client.user.id&&(m.embeds.some(e=>e.footer?.text?.includes(marker))||m.components.some(r=>r.components.some(b=>b.customId==='sc_partner_apply_info'))));
+        const existing=matches.shift();
+        const payload={embeds:[panel],components:[row],allowedMentions:{parse:[]}};
+        let msg;
+        if(existing){msg=await existing.edit(payload);}
+        else{msg=await channel.send(payload);}
+        for(const duplicate of matches) await duplicate.delete().catch(()=>{});
+        return i.reply({content:'Partner application panel updated in '+channel+'.',ephemeral:true});
       }
       if(i.commandName==='partner-apply'){
         const name=safe(i.options.getString('server_name'),80),invite=safe(i.options.getString('invite'),200),description=safe(i.options.getString('description'),500);
