@@ -2281,7 +2281,7 @@ async function syncWeeklyStaffActivity() {
     counts.set(userId,current);
   }
   const ranked=[...counts.entries()].sort((a,b)=>b[1].count-a[1].count).slice(0,10);
-  const body=ranked.length?ranked.map(([userId,data,index])=>'**'+(ranked.indexOf([userId,data])+1)+'.** <@'+userId+'> — **'+data.count+'** recorded actions • latest '+new Date(data.last).toLocaleDateString()).join('\n'):'No eligible staff activity was recorded in the last seven days.';
+  const body=ranked.length?ranked.map(([userId,data],index)=>'**'+(index+1)+'.** <@'+userId+'> — **'+data.count+'** recorded actions • latest '+new Date(data.last).toLocaleDateString()).join('\n'):'No eligible staff activity was recorded in the last seven days.';
   const report=new EmbedBuilder().setColor(0x263b57).setTitle('✦ Weekly Staff Activity')
     .setDescription('**Reporting period:** <t:'+Math.floor((now-7*24*60*60*1000)/1000)+':d> – <t:'+Math.floor(now/1000)+':d>\n\n'+body)
     .addFields({name:'Report rules',value:'Owner and Co-Owner activity is excluded. This report is visible for 24 hours, then automatically removed.'})
