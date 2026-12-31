@@ -831,7 +831,7 @@ function staffApplicationReviewEmbeds(app,answers,applicationType='Discord Staff
     '\\n**Category:** '+clean(applicationType,80)+
     '\\n**Preferred role:** '+clean(answers.preferred_role||app.position||applicationType,80)+
     '\\n**Minecraft:** '+clean(answers.minecraft_username||'Not provided',16)+
-    '\\n**Status:** '+clean(app.status||'SUBMITTED',40)+
+    '\\n**Status:** '+clean(revealAnswers?(app.status||'SUBMITTED'):'SUBMITTED',40)+
     '\\n**Application ID:** '+app.id+
     (revealAnswers?'\\n\\n**Private reviewer view — do not share outside the recruitment team.**':'\\n\\n**Answers are hidden. Use the View full answers button to reveal them privately.**'),
     0x263b57)];
