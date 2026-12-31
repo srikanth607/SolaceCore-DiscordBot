@@ -3,6 +3,7 @@ import {
 } from 'discord.js';
 
 const STAFF_ROLE='1587776567449362512';
+const STAFF_ROLE_IDS=new Set(['1587750613263847445','1576974656840138863','1576974669351755837','1576974673068036126','1576974675400200333','1576974678776352848','1576974687240585347','1576974695645847573','1576974691841609750','1576974689572757654','1576974699185971231','1576974702285693029','1576974713715163196','1587524164938629211','1587776567449362512','1588221823055823080','1588221824490147983','1588221826046103723','1588221827996713071','1588221829951135846']);
 const OWNER_ROLE='1576974641329868941';
 const CO_OWNER_ROLE='1576974650695491716';
 const ACTIVITY_CHANNEL='1588274574032637982';
@@ -26,7 +27,7 @@ function currentWeekStartIST() {
 }
 function isEligible(member) {
   const roles=member?.roles?.cache;
-  return Boolean(roles?.has(STAFF_ROLE)&&!roles.has(OWNER_ROLE)&&!roles.has(CO_OWNER_ROLE));
+  return Boolean(roles&&[...STAFF_ROLE_IDS].some(id=>roles.has(id))&&!roles.has(OWNER_ROLE)&&!roles.has(CO_OWNER_ROLE));
 }
 function quotaPassed(messages,partnerships) {
   return (messages>=MIN_MESSAGES_PARTNER&&partnerships>=1)||messages>=MIN_MESSAGES_ALTERNATE;
@@ -44,14 +45,18 @@ function quotaButtonRows() {
   return [0,1,2,3].map(n=>new ActionRowBuilder().addComponents(...items.slice(n*5,n*5+5).map(([id,label,emoji,style])=>new ButtonBuilder().setCustomId('quota:'+id).setLabel(label).setEmoji(emoji).setStyle(style))));
 }
 function weekEmbed(weekStart,lines) {
-  return new EmbedBuilder().setColor(0x67d5ff).setTitle('✦ SOLACECORE • WEEKLY STAFF QUOTA')
-    .setDescription('**WEEK OF:** '+weekStart+' · India Standard Time\n**Quota tracking begins:** Monday, 4 January 2027\n\nThis is the live weekly staff quota command centre. Progress refreshes automatically.')
+  const embed=new EmbedBuilder().setColor(0x67d5ff).setTitle('✦ SOLACECORE • WEEKLY STAFF QUOTA')
+    .setDescription('**WEEK OF:** '+weekStart+' · India Standard Time\n**Quota tracking begins:** Monday, 4 January 2027\n\nThis is the permanent live weekly staff quota command centre. This message updates in place; it is not reposted each week.')
     .addFields(
       {name:'🎯 QUALIFICATION',value:'**ROUTE A** · 20 tracked messages **+** 1 verified partnership\n**ROUTE B** · 50 tracked messages · no partnership required',inline:false},
       {name:'💬 TRACKED CHATS',value:'Only messages in <#1585716736467140640> and <#1576974959366901770> count. Other channels do not contribute to quota.',inline:false},
-      {name:'👥 WHO IS INCLUDED',value:'Members with the shared staff role are counted. **Owners and Co-Owners are exempt.** No automatic rank changes or demotions are performed.',inline:false},
-      {name:'📈 STAFF PROGRESS',value:(lines.join('\n').slice(0,1024)||'No eligible staff members found.'),inline:false}
-    ).setFooter({text:'solace-staff-quota-week-'+weekStart+' • Use /quota-status for private progress'}).setTimestamp();
+      {name:'👥 WHO IS INCLUDED',value:'Members holding any configured SolaceCore staff team role are counted. **Owners and Co-Owners are exempt.** No automatic rank changes or demotions are performed.',inline:false}
+    );
+  const chunks=[];
+  for(let i=0;i<lines.length;i+=10) chunks.push(lines.slice(i,i+10).join('\n'));
+  if(!chunks.length) chunks.push('No eligible staff members found.');
+  chunks.forEach((value,index)=>embed.addFields({name:index===0?'📈 STAFF PROGRESS':'📈 STAFF PROGRESS · CONTINUED '+(index+1),value,inline:false}));
+  return embed.setFooter({text:'solace-staff-quota-permanent-v1 • Week '+weekStart+' • Use /quota-status for private progress'}).setTimestamp();
 }
 
 export function installStaffQuotas(client,supabase,guildId,token,logError=()=>{}) {
@@ -180,13 +185,12 @@ export function installStaffQuotas(client,supabase,guildId,token,logError=()=>{}
     const weekStart=currentWeekStartIST(),members=await eligibleMembers(),counts=await getProgress(weekStart);
     const rows=members.map(m=>({member:m,...(counts.get(m.id)||{messages:0,partnerships:0})}))
       .sort((a,b)=>Number(quotaPassed(b.messages,b.partnerships))-Number(quotaPassed(a.messages,a.partnerships))||b.messages-a.messages);
-    const lines=rows.slice(0,35).map(x=>(quotaPassed(x.messages,x.partnerships)?'✅':'▫️')+' **'+safe(x.member.displayName,45)+'** — '+x.messages+'/50 messages · '+x.partnerships+'/1 partnership'+(quotaPassed(x.messages,x.partnerships)?' · **Qualified**':''));
+    const lines=rows.map(x=>(quotaPassed(x.messages,x.partnerships)?'✅':'▫️')+' **'+safe(x.member.displayName,45)+'** — '+x.messages+'/50 messages · '+x.partnerships+'/1 partnership'+(quotaPassed(x.messages,x.partnerships)?' · **Qualified**':''));
     const channel=await client.channels.fetch(QUOTA_CHANNEL).catch(()=>null);
     if(!channel?.isTextBased()) throw new Error('Configured #staff-quotas channel is unavailable.');
     const panel=weekEmbed(weekStart,lines);
     const recent=await channel.messages.fetch({limit:50});
-    const marker='solace-staff-quota-week-'+weekStart;
-    const previous=[...recent.values()].find(m=>m.author.id===client.user.id&&m.embeds.some(e=>e.footer?.text?.includes(marker)));
+    const previous=[...recent.values()].find(m=>m.author.id===client.user.id&&m.embeds.some(e=>e.footer?.text?.includes('solace-staff-quota-permanent-v1')||e.footer?.text?.includes('solace-staff-quota-week-')));
     if(previous) await previous.edit({embeds:[panel],components:quotaButtonRows(),allowedMentions:{parse:[]}});
     else await channel.send({embeds:[panel],components:quotaButtonRows(),allowedMentions:{parse:[]}});
     console.log('[SolaceCore StaffQuota] Weekly quota centre synced for '+weekStart+' ('+members.length+' eligible staff).');
