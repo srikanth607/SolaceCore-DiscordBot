@@ -1312,6 +1312,8 @@ Your completed application goes to the private staff review channel. Shortlisted
     if(nextStatus==='INTERVIEW'&&interviewChannel) updateData.application_channel_id=interviewChannel.id;
     const {error:updateError}=await supabase.from('discord_staff_applications').update(updateData).eq('id',applicationId).eq('guild_id',i.guildId);
     if(updateError) throw updateError;
+    const {error:decisionLogError}=await supabase.from('discord_staff_application_activity').insert({guild_id:i.guildId,application_id:applicationId,actor_user_id:i.user.id,action:'STATUS_'+nextStatus,details:{new_status:nextStatus,interview_channel_id:interviewChannel?.id||null}});
+    if(decisionLogError) throw decisionLogError;
     const statusLabel=nextStatus.replace('_',' ');
     const reviewEmbeds=i.message.embeds.map(e=>EmbedBuilder.from(e));
     reviewEmbeds[0]=embed('Staff application • '+statusLabel,'**Applicant:** <@'+app.discord_user_id+'>\\n**Category:** '+clean(app.application_type||'Discord Staff',80)+'\\n**Role:** '+clean(app.position,80)+'\\n**Application ID:** '+app.id+'\\n**Review status:** **'+statusLabel+'**'+(interviewChannel?'\\n**Interview room:** <#'+interviewChannel.id+'>':'')+roleNote,nextStatus==='APPROVED'?0x2ecc71:nextStatus==='DECLINED'?0xe74c3c:nextStatus==='INTERVIEW'?0x9b59b6:0x3498db);
