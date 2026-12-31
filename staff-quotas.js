@@ -8,6 +8,7 @@ const CO_OWNER_ROLE='1576974650695491716';
 const ACTIVITY_CHANNEL='1588274574032637982';
 const QUOTA_CHANNEL='1588274666823360532';
 const REMINDER_CHANNEL='1576974953616646208';
+const PARTNER_ANNOUNCEMENT_CHANNEL='1577664856625127434';
 const MIN_MESSAGES_PARTNER=20;
 const MIN_MESSAGES_ALTERNATE=50;
 const safe=(v,n=120)=>String(v??'').replace(/[\u0000-\u001f]/g,' ').trim().slice(0,n);
@@ -116,7 +117,42 @@ export function installStaffQuotas(client,supabase,guildId,token,logError=()=>{}
       if(insertError) throw insertError;
       credited++;
     }
-    console.log('[SolaceCore StaffQuota] Checked '+(approved||[]).length+' approved partner record(s); '+credited+' announcement(s) verified for quota.');
+    const partnerChannel=await client.channels.fetch(PARTNER_ANNOUNCEMENT_CHANNEL).catch(()=>null);
+    if(partnerChannel?.isTextBased()) {
+      const recent=await partnerChannel.messages.fetch({limit:100});
+      for(const announcement of recent.values()) {
+        if(announcement.createdTimestamp<start.getTime()||announcement.createdTimestamp>=end.getTime()) continue;
+        const body=[announcement.content,...announcement.embeds.map(e=>[e.title,e.description,...(e.fields||[]).flatMap(x=>[x.name,x.value])].filter(Boolean).join(' '))].join(' ');
+        const invite=extractInvite(body);
+        if(!invite) continue;
+        const mentioned=[...new Set([...(body.matchAll(/<@!?(\\d+)>/g))].map(x=>x[1]))];
+        let creditedMember=null;
+        if(!announcement.author.bot) {
+          const authorMember=await announcement.guild.members.fetch(announcement.author.id).catch(()=>null);
+          if(isEligible(authorMember)) creditedMember=authorMember;
+        }
+        if(!creditedMember&&mentioned.length) {
+          const candidates=[];
+          for(const id of mentioned) {
+            const m=await announcement.guild.members.fetch(id).catch(()=>null);
+            if(isEligible(m)) candidates.push(m);
+          }
+          if(candidates.length===1) creditedMember=candidates[0];
+        }
+        if(!creditedMember) continue;
+        const namedField=announcement.embeds.flatMap(e=>e.fields||[]).find(x=>/partner|server|community/i.test(x.name));
+        const partnerName=safe(namedField?.value||announcement.embeds.find(e=>e.title)?.title||announcement.content.split('\\n')[0]||'External partner',80);
+        const url='https://discord.com/channels/'+guildId+'/'+announcement.channelId+'/'+announcement.id;
+        const {error:externalError}=await supabase.from('discord_staff_quota_partnerships').upsert({
+          guild_id:guildId,discord_user_id:creditedMember.id,partner_name:partnerName,
+          invite_url:invite,announcement_url:url,source_type:announcement.author.bot?'EXTERNAL_BOT':'EXTERNAL_USER',
+          verified_by:announcement.author.id,week_start:weekStart,verified_at:announcement.createdAt.toISOString()
+        },{onConflict:'announcement_url',ignoreDuplicates:true});
+        if(externalError) throw externalError;
+        credited++;
+      }
+    }
+    console.log('[SolaceCore StaffQuota] Checked '+(approved||[]).length+' approved partner record(s) and scanned the official partner feed; '+credited+' announcement(s) verified for quota.');
   }
 
   async function eligibleMembers() {
