@@ -64,8 +64,10 @@ export function installStaffQuotas(client,supabase,guildId,token,logError=()=>{}
       }
       console.log('[SolaceCore StaffQuota] Quota commands reconciled.');
     } catch(e) { logError('staff quota command registration',e); }
+    await syncApprovedPartners().catch(e=>logError('approved partner quota sync',e));
     await syncQuotaCentre().catch(e=>logError('staff quota report',e));
     await syncReminders().catch(e=>logError('staff quota reminders',e));
+    setInterval(()=>syncApprovedPartners().catch(e=>logError('approved partner quota sync',e)),15*60*1000);
     setInterval(()=>syncQuotaCentre().catch(e=>logError('staff quota report',e)),15*60*1000);
     setInterval(()=>syncReminders().catch(e=>logError('staff quota reminders',e)),60*60*1000);
   });
@@ -81,6 +83,40 @@ export function installStaffQuotas(client,supabase,guildId,token,logError=()=>{}
     for(const row of messages||[]) { const x=counts.get(row.discord_user_id)||{messages:0,partnerships:0};x.messages++;counts.set(row.discord_user_id,x); }
     for(const row of partners||[]) { const x=counts.get(row.discord_user_id)||{messages:0,partnerships:0};x.partnerships++;counts.set(row.discord_user_id,x); }
     return counts;
+  }
+
+  async function syncApprovedPartners() {
+    const weekStart=currentWeekStartIST();
+    const start=new Date(weekStart+'T00:00:00+05:30');
+    const end=new Date(start.getTime()+7*86400000);
+    const {data:approved,error}=await supabase.from('discord_partners')
+      .select('id,server_name,applicant_user_id,invite_url,announcement_channel_id,announcement_message_id,status,reviewed_at')
+      .eq('guild_id',guildId).eq('status','APPROVED')
+      .gte('reviewed_at',start.toISOString()).lt('reviewed_at',end.toISOString()).limit(500);
+    if(error) throw error;
+    let credited=0;
+    for(const partner of approved||[]) {
+      if(!partner.applicant_user_id||!partner.invite_url||!partner.announcement_channel_id||!partner.announcement_message_id) continue;
+      const member=await client.guilds.cache.get(guildId)?.members.fetch(partner.applicant_user_id).catch(()=>null);
+      if(!isEligible(member)) continue;
+      const channel=await client.channels.fetch(partner.announcement_channel_id).catch(()=>null);
+      if(!channel?.isTextBased()||channel.guildId!==guildId) continue;
+      const message=await channel.messages.fetch(partner.announcement_message_id).catch(()=>null);
+      if(!message) continue;
+      const body=[message.content,...message.embeds.map(e=>[e.title,e.description,...(e.fields||[]).flatMap(x=>[x.name,x.value])].filter(Boolean).join(' '))].join(' ');
+      const invite=extractInvite(body);
+      if(!invite||!body.toLowerCase().includes(String(partner.server_name||'').toLowerCase())) continue;
+      const url='https://discord.com/channels/'+guildId+'/'+partner.announcement_channel_id+'/'+partner.announcement_message_id;
+      const {error:insertError}=await supabase.from('discord_staff_quota_partnerships').upsert({
+        guild_id:guildId,discord_user_id:partner.applicant_user_id,partner_name:partner.server_name,
+        invite_url:invite,announcement_url:url,source_type:'SOLACECORE_APPROVED',
+        verified_by:partner.reviewed_by||'SYSTEM',week_start:weekStart,
+        verified_at:partner.reviewed_at||new Date().toISOString()
+      },{onConflict:'announcement_url',ignoreDuplicates:true});
+      if(insertError) throw insertError;
+      credited++;
+    }
+    console.log('[SolaceCore StaffQuota] Checked '+(approved||[]).length+' approved partner record(s); '+credited+' announcement(s) verified for quota.');
   }
 
   async function eligibleMembers() {
@@ -140,6 +176,8 @@ export function installStaffQuotas(client,supabase,guildId,token,logError=()=>{}
   client.on('messageCreate',async message=>{
     if(!message.guild||message.guild.id!==guildId||message.author.bot||message.webhookId||!String(message.content||'').trim()) return;
     try {
+      const today=new Date(Date.now()+330*60*1000).toISOString().slice(0,10);
+      if(today<QUOTA_LAUNCH_DATE) return;
       const member=message.member||await message.guild.members.fetch(message.author.id).catch(()=>null);
       if(!isEligible(member)) return;
       const weekStart=currentWeekStartIST();
