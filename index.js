@@ -2245,6 +2245,51 @@ async function syncMinecraftRelay() {
   }
 }
 
+async function syncWeeklyStaffActivity() {
+  const guild=await client.guilds.fetch(guildId);
+  const channel=await guild.channels.fetch('1588256802783498291').catch(()=>null);
+  if(!channel?.isTextBased()) throw new Error('Existing #handover channel is unavailable for weekly activity reports.');
+  const marker='solace-weekly-staff-activity-v1';
+  const now=Date.now();
+  const recent=await channel.messages.fetch({limit:100});
+  const reports=[...recent.values()].filter(m=>m.author.id===client.user.id&&m.embeds.some(e=>e.footer?.text?.includes(marker)));
+  for(const message of reports) {
+    if(now-message.createdTimestamp>=24*60*60*1000) await message.delete().catch(e=>logError('expired weekly staff activity deletion',e));
+  }
+  const latest=reports.sort((a,b)=>b.createdTimestamp-a.createdTimestamp)[0];
+  if(latest&&now-latest.createdTimestamp<7*24*60*60*1000) return;
+
+  const since=new Date(now-7*24*60*60*1000).toISOString();
+  const {data:records,error}=await supabase.from('discord_staff_records')
+    .select('discord_user_id,actor_id,action,created_at')
+    .eq('guild_id',guildId).gte('created_at',since)
+    .order('created_at',{ascending:false}).limit(1000);
+  if(error) throw error;
+  const excludedRoles=new Set(['1576974641329868941','1576974650695491716']); // Owner and Co-Owner
+  const counts=new Map();
+  for(const record of records||[]) {
+    const userId=record.actor_id||record.discord_user_id;
+    if(!userId) continue;
+    let member;
+    try { member=await guild.members.fetch(userId); } catch { continue; }
+    if(member.roles.cache.some(role=>excludedRoles.has(role.id))) continue;
+    const current=counts.get(userId)||{count:0,last:record.created_at,actions:new Map()};
+    current.count++;
+    const action=safe(record.action||'Staff action',45);
+    current.actions.set(action,(current.actions.get(action)||0)+1);
+    if(new Date(record.created_at).getTime()>new Date(current.last).getTime()) current.last=record.created_at;
+    counts.set(userId,current);
+  }
+  const ranked=[...counts.entries()].sort((a,b)=>b[1].count-a[1].count).slice(0,10);
+  const body=ranked.length?ranked.map(([userId,data,index])=>'**'+(ranked.indexOf([userId,data])+1)+'.** <@'+userId+'> — **'+data.count+'** recorded actions • latest '+new Date(data.last).toLocaleDateString()).join('\n'):'No eligible staff activity was recorded in the last seven days.';
+  const report=new EmbedBuilder().setColor(0x263b57).setTitle('✦ Weekly Staff Activity')
+    .setDescription('**Reporting period:** <t:'+Math.floor((now-7*24*60*60*1000)/1000)+':d> – <t:'+Math.floor(now/1000)+':d>\n\n'+body)
+    .addFields({name:'Report rules',value:'Owner and Co-Owner activity is excluded. This report is visible for 24 hours, then automatically removed.'})
+    .setFooter({text:marker+' • SolaceCore Staff Operations'});
+  await channel.send({embeds:[report],allowedMentions:{parse:[]}});
+  console.log('[SolaceCore StaffOps] Weekly activity report posted in #handover; expires after 24 hours; Owner and Co-Owner excluded.');
+}
+
 async function ensureStaffPanelCategory() {
   const categoryId='1587774018662961224';
   const configuredStaffRoleId='1587750613263847445';
@@ -2276,38 +2321,29 @@ async function ensureStaffPanelCategory() {
       PermissionFlagsBits.AddReactions,PermissionFlagsBits.EmbedLinks,PermissionFlagsBits.AttachFiles
     ]}
   ];
-  let operationsCategory=guild.channels.cache.find(ch=>ch.type===ChannelType.GuildCategory&&['SERVER DEVELOPMENT','STAFF OPERATIONS'].includes(ch.name));
-  if(!operationsCategory) operationsCategory=await guild.channels.create({
-    name:'STAFF OPERATIONS',type:ChannelType.GuildCategory,permissionOverwrites:operationsOverwrites,
-    reason:'Create private staff operations workspace for the shared staff role'
-  });
-  else {
-    if(operationsCategory.name!=='STAFF OPERATIONS') await operationsCategory.setName('STAFF OPERATIONS','Repurpose development workspace for staff operations');
-    await operationsCategory.permissionOverwrites.set(operationsOverwrites,'Enforce shared staff-only operations permissions');
+  // Use the exact existing Staff Operations category. This block is intentionally non-creating:
+  // it must never make a replacement category or replacement channels.
+  const operationsCategory=await guild.channels.fetch('1588256793656823859').catch(()=>null);
+  if(!operationsCategory||operationsCategory.type!==ChannelType.GuildCategory) {
+    throw new Error('Existing Staff Operations category 1588256793656823859 is missing; refusing to create another.');
   }
+  await operationsCategory.permissionOverwrites.set(operationsOverwrites,'Enforce shared staff-only operations permissions');
   const operationsChannels=[
-    ['staff-desk','Daily staff overview, quick links and live queues.'],
-    ['moderation','Moderation cases, community reports and member notes.'],
-    ['support','Open tickets, unclaimed requests and support workload.'],
-    ['staff-leave','Staff leave requests and availability reviews.'],
-    ['applications','Staff application and interview tracking.'],
-    ['handover','Staff activity, notes and shift handovers.']
+    ['1588256795304919241','staff-desk','Daily staff overview, quick links and live queues.'],
+    ['1588256796718661692','moderation','Moderation cases, community reports and member notes.'],
+    ['1588256798207377481','support','Open tickets, unclaimed requests and support workload.'],
+    ['1588256799344300226','staff-leave','Staff leave requests and availability reviews.'],
+    ['1588256801416282131','applications','Staff application and interview tracking.'],
+    ['1588256802783498291','handover','Staff activity, notes and shift handovers.']
   ];
-  const oldNames=['dev-task-board','dev-bug-reports','dev-feature-requests','dev-approvals','dev-milestones','dev-team-updates'];
-  for(let idx=0;idx<operationsChannels.length;idx++) {
-    const [name,topic]=operationsChannels[idx];
-    let channel=guild.channels.cache.find(ch=>ch.type===ChannelType.GuildText&&ch.parentId===operationsCategory.id&&ch.name===name);
-    if(!channel) channel=guild.channels.cache.find(ch=>ch.type===ChannelType.GuildText&&ch.parentId===operationsCategory.id&&ch.name===oldNames[idx]);
-    if(!channel) channel=await guild.channels.create({
-      name,type:ChannelType.GuildText,parent:operationsCategory.id,topic,permissionOverwrites:operationsOverwrites,
-      reason:'Create private staff operations channel'
-    });
-    else {
-      if(channel.name!==name) await channel.setName(name,'Repurpose development channel for staff operations');
-      if(channel.parentId!==operationsCategory.id) await channel.setParent(operationsCategory.id,{lockPermissions:false,reason:'Keep staff operations channel in its private category'});
-      await channel.setTopic(topic);
-      await channel.permissionOverwrites.set(operationsOverwrites,'Enforce shared staff-only operations channel permissions');
+  for(const [channelId,expectedName,topic] of operationsChannels) {
+    const channel=await guild.channels.fetch(channelId).catch(()=>null);
+    if(!channel||channel.type!==ChannelType.GuildText||channel.parentId!==operationsCategory.id) {
+      throw new Error('Expected existing Staff Operations channel is missing or outside its category: '+channelId+' ('+expectedName+'). Refusing to create a replacement.');
     }
+    if(channel.name!==expectedName) await channel.setName(expectedName,'Keep the existing Staff Operations channel name consistent');
+    await channel.setTopic(topic);
+    await channel.permissionOverwrites.set(operationsOverwrites,'Enforce shared staff-only operations channel permissions');
   }
   console.log('[SolaceCore Discord] Staff Operations category synced with '+operationsChannels.length+' channels; normal chat enabled for shared staff role '+operationsStaffRoleId+'.');
   const teamRoleIds={
@@ -2647,6 +2683,8 @@ client.once('clientReady',async()=>{
   } catch(e){logError('register commands',e);}
   await ensureTicketPanel().catch(e=>logError('ticket panel setup',e));
   await ensureStaffPanelCategory().catch(e=>logError('staff panel category setup',e));
+  await syncWeeklyStaffActivity().catch(e=>logError('weekly staff activity report',e));
+  setInterval(()=>syncWeeklyStaffActivity().catch(e=>logError('weekly staff activity report',e)),15*60*1000);
   await ensureStaffApplicationPanel().catch(e=>logError('staff application panel auto-sync',e));
   await ensureStaffLOAPanel().catch(e=>logError('staff LOA panel setup',e));
   await repairLegacyStaffApplicationQueue().catch(e=>logError('legacy staff application recovery',e));
