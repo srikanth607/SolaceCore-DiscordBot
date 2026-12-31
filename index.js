@@ -1615,7 +1615,7 @@ Your application is private and only the designated application reviewers can ac
       if(matches.length) {
         await matches[0].edit({embeds:[panel],components:rows,allowedMentions:{parse:[]}});
         for(const duplicate of matches.slice(1)) await duplicate.delete().catch(()=>{});
-      } else await channel.send({embeds:[panel],components:rows,allowedMentions:{parse:[]}});
+      } else await channel.send({embeds:[panel,categoryEmbed],components:rows,allowedMentions:{parse:[]}});
       return i.reply({content:'Staff application panel updated in '+channel+'.'+(reviewChannel?' Private reviews will go to '+reviewChannel+'.':' The existing private review-channel setting was kept.')+' The panel now includes clearer eligibility, application questions, guidelines and staff review controls.',ephemeral:true});
     }
     if(cmd==='apply') {
@@ -2222,48 +2222,28 @@ async function ensurePartnerApplicationPanel() {
 
 async function ensureStaffApplicationPanel() {
   const channelId='1587777697864491008';
-  const marker='solacecore-staff-application-panel-v6';
-  const channel=await client.channels.fetch(channelId).catch(()=>null);
-  if(!channel||!channel.isTextBased()||!channel.guild||channel.guild.id!==guildId) {
-    throw new Error('Staff application panel destination '+channelId+' is missing, not a text channel, or belongs to another server.');
-  }
-  const permissions=channel.permissionsFor(client.user);
-  if(!permissions?.has(PermissionFlagsBits.ViewChannel)||!permissions?.has(PermissionFlagsBits.SendMessages)||!permissions?.has(PermissionFlagsBits.EmbedLinks)) {
-    throw new Error('Bot needs View Channel, Send Messages, and Embed Links in staff application panel channel '+channelId+'.');
-  }
-  const panel=embed('<:staff:1587772235517792378> SolaceCore • Staff Applications',
-    `🧊 **Want to be part of the team?**
-
-We're looking for people who are helpful, fair and dependable — people who want to make SolaceCore a better place for everyone.
-
-⭐ **Who can apply?**
-• Members who are respectful and active in the community
-• People who can stay calm and communicate clearly
-• Anyone willing to learn, work with the team and take feedback
-• New applicants are welcome — previous staff experience isn't required
-
-📋 **What's in the application?**
-Choose from **10 team categories**. SolaceCore will DM you questions tailored to that role, one at a time. After each answer is saved, press **Done → Next question** when you're ready to continue.
-
-🛡️ **What we'll ask about**
-• Your experience, availability and reasons for applying
-• Teamwork, responsibility and communication
-• Realistic community and moderation situations
-• How you handle feedback, fairness and private information
-
-🔎 **What happens after you apply?**
-**Choose a category → Answer DM questions → Management review → Interview ticket → Final decision**
-
-Your application is private and only the designated application reviewers can access it. Be honest and give answers in your own words. Never share passwords, login codes or private contact details. Applying does not guarantee a position.`,0x263b57
-  ).setFooter({text:'SolaceCore • Staff Applications • '+marker});
+  const marker='solacecore-staff-application-panel-v7';
+  const panel=embed('✦ SOLACECORE • STAFF RECRUITMENT',
+    '╭・**BUILD THE COMMUNITY. SHAPE THE EXPERIENCE.**\n'+
+    '│ We are opening applications across the SolaceCore network. Bring your skills, ideas and reliability — there is a place for people who want to contribute.\n'+
+    '╰・**No previous staff experience is required for every team.**',
+    0x263b57
+  ).addFields(
+    {name:'✧ CHOOSE YOUR PATH',value:'🛡️ **Discord Staff**  •  ⛏️ **Minecraft Staff**  •  💻 **Developer**\n🏗️ **Builder**  •  🎨 **Designer**  •  🎬 **Media & Content**\n🎉 **Event Team**  •  🎧 **Support Team**  •  🤝 **Community & Partnerships**\n✨ **Other Skills**',inline:false},
+    {name:'✧ HOW RECRUITMENT WORKS',value:'**01** Pick the team that fits your skills.\n**02** Answer private, role-specific questions in DMs.\n**03** Reviewers assess your application and may request more information.\n**04** Shortlisted candidates may receive a private interview.\n**05** Management shares the final decision and next steps.',inline:false},
+    {name:'✧ WHAT WE VALUE',value:'Fair judgement • Clear communication • Teamwork • Reliability • Respect • Willingness to learn',inline:false},
+    {name:'✧ BEFORE YOU APPLY',value:'Keep answers honest and in your own words. Share only public portfolio links where relevant. Never send passwords, login codes or private account details. Applying does not guarantee a position.',inline:false}
+  ).setFooter({text:'SOLACECORE RECRUITMENT • Private applications • One community. One experience.'});
+  const categoryEmbed=embed('✦ TEAMS & OPPORTUNITIES',STAFF_APPLICATION_CATEGORIES.map(c=>c.emoji+' **'+c.label+'** — '+c.description).join('\n'),0x1d2d45).setFooter({text:'Choose Start Application to see the category selector.'});
   const rows=[new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId('sc_staff_apply_open').setLabel('Start Application').setStyle(ButtonStyle.Primary).setEmoji('🛡️'),
-    new ButtonBuilder().setCustomId('sc_staff_apply_guidelines').setLabel('Guidelines & Process').setStyle(ButtonStyle.Secondary).setEmoji('📋')
+    new ButtonBuilder().setCustomId('sc_staff_apply_open').setLabel('Start Application').setStyle(ButtonStyle.Success).setEmoji('✦'),
+    new ButtonBuilder().setCustomId('sc_staff_status').setLabel('My Application').setStyle(ButtonStyle.Primary).setEmoji('📨'),
+    new ButtonBuilder().setCustomId('sc_staff_apply_guidelines').setLabel('Guidelines').setStyle(ButtonStyle.Secondary).setEmoji('📖')
   )];
   const recent=await channel.messages.fetch({limit:100});
   const matches=[...recent.values()].filter(m=>m.author.id===client.user.id&&m.embeds.some(e=>e.footer?.text?.includes(marker)));
   const existing=matches.shift();
-  if(existing) await existing.edit({embeds:[panel],components:rows,allowedMentions:{parse:[]}});
+  if(existing) await existing.edit({embeds:[panel,categoryEmbed],components:rows,allowedMentions:{parse:[]}});
   else await channel.send({embeds:[panel],components:rows,allowedMentions:{parse:[]}});
   for(const duplicate of matches) await duplicate.delete().catch(()=>{});
   console.log('[SolaceCore Discord] Staff application panel auto-posted/updated in #'+channel.name+' ('+channelId+'); one persistent panel is active.');
