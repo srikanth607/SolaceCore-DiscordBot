@@ -125,7 +125,7 @@ export function installStaffQuotas(client,supabase,guildId,token,logError=()=>{}
         const body=[announcement.content,...announcement.embeds.map(e=>[e.title,e.description,...(e.fields||[]).flatMap(x=>[x.name,x.value])].filter(Boolean).join(' '))].join(' ');
         const invite=extractInvite(body);
         if(!invite) continue;
-        const mentioned=[...new Set([...(body.matchAll(/<@!?(\\d+)>/g))].map(x=>x[1]))];
+        const mentioned=[...new Set([...(body.matchAll(/<@!?(\d+)>/g))].map(x=>x[1]))];
         let creditedMember=null;
         if(!announcement.author.bot) {
           const authorMember=await announcement.guild.members.fetch(announcement.author.id).catch(()=>null);
