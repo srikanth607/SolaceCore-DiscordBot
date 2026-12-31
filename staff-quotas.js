@@ -82,7 +82,7 @@ export function installStaffQuotas(client,supabase,guildId,token,logError=()=>{}
 
   async function eligibleMembers() {
     const guild=await client.guilds.fetch(guildId);
-    const members=await guild.members.fetch();
+    const members=guild.members.cache.size>=guild.memberCount?guild.members.cache:await guild.members.fetch();
     return [...members.values()].filter(isEligible);
   }
 
