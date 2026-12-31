@@ -87,13 +87,26 @@ export function installDevelopmentHub(client,supabase,guildId,logError=()=>{}) {
       new ButtonBuilder().setCustomId('dev_new_'+kind).setLabel('Create '+kindLabel(kind)).setEmoji('➕').setStyle(ButtonStyle.Success),
       new ButtonBuilder().setCustomId('dev_list_'+kind).setLabel('Browse records').setEmoji('📋').setStyle(ButtonStyle.Primary)
     );
-    const toolsMenu=new StringSelectMenuBuilder().setCustomId('dev_tools_'+kind).setPlaceholder('Development tools • 20+ actions').addOptions([
-      ['search','Search records','Search titles and descriptions'],['mine','My assignments','Show work assigned to you'],['unassigned','Unassigned queue','Find records without an owner'],['overdue','Overdue queue','Find past-deadline work'],['urgent','Urgent queue','Show urgent priority records'],['open','Open queue','Show open records'],['claimed','Claimed queue','Show claimed records'],['progress','In progress','Show active work'],['review','Review queue','Show items awaiting review'],['completed','Completed','Show completed records'],['rejected','Rejected','Show rejected records'],['archived','Archived','Show archived records'],['stats','Channel statistics','Counts by status and priority'],['workload','Staff workload','Assignments by staff member'],['deadlines','Upcoming deadlines','Sort by deadline'],['recent','Recently updated','Show latest changes'],['needsreview','Needs decision','Show review items'],['handoff','Handover summary','Summarise active work'],['export','Export records','Compact CSV-style export'],['help','Feature guide','Explain channel tools']
-    ].map(([value,label,description])=>({value,label,description})));
-    const toolsRow=new ActionRowBuilder().addComponents(toolsMenu);
+    const toolDefs=[
+      ['search','Search'],['mine','My work'],['unassigned','Unassigned'],['overdue','Overdue'],
+      ['urgent','Urgent'],['open','Open'],['claimed','Claimed'],['progress','In progress'],
+      ['review','Review'],['completed','Completed'],['rejected','Rejected'],['archived','Archived'],
+      ['stats','Statistics'],['workload','Workload'],['deadlines','Deadlines'],['recent','Recent'],
+      ['needsreview','Needs review'],['handoff','Handover'],['export','Export'],['help','Help'],
+      ['unclaim','Claims'],['all','All records'],['dueclear','Clear deadline']
+    ];
+    const makeToolButton=([action,label])=>new ButtonBuilder().setCustomId('dev_tool_'+kind+'_'+action).setLabel(label).setStyle(ButtonStyle.Secondary);
+    const rows=[
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId('dev_new_'+kind).setLabel('Create').setEmoji('➕').setStyle(ButtonStyle.Success),
+        new ButtonBuilder().setCustomId('dev_list_'+kind).setLabel('Browse').setEmoji('📋').setStyle(ButtonStyle.Primary),
+        ...toolDefs.slice(0,3).map(makeToolButton)
+      ),
+      ...[3,8,13,18].map(from=>new ActionRowBuilder().addComponents(...toolDefs.slice(from,from+5).map(makeToolButton)))
+    ];
     const recent=await channel.messages.fetch({limit:50});
     const found=[...recent.values()].find(m=>m.author.id===client.user.id&&m.embeds.some(x=>x.footer?.text?.includes(marker)));
-    if(found) await found.edit({embeds:[e],components:[row,toolsRow]});
+    if(found) await found.edit({embeds:[e],components:rows});
     else await channel.send({embeds:[e],components:[row,toolsRow]});
   }
   async function syncPanels() {
@@ -162,6 +175,39 @@ export function installDevelopmentHub(client,supabase,guildId,logError=()=>{}) {
         await log(data,i.user.id,'CREATED',{kind});
         await renderItem(i.channel,data);
         return i.reply({content:kindLabel(kind)+' created: **'+title+'**.',ephemeral:true});
+      }
+      if(i.isButton()&&i.customId.startsWith('dev_tool_')) {
+        if(!isStaff(i)) return i.reply({content:'Staff access required.',ephemeral:true});
+        const parts=i.customId.split('_'),kind=parts[2],action=parts.slice(3).join('_');
+        if(action==='search') {
+          const modal=new ModalBuilder().setCustomId('dev_search_'+kind).setTitle('Search '+kindLabel(kind));
+          modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('query').setLabel('Search title or description').setStyle(TextInputStyle.Short).setMaxLength(80).setRequired(true)));
+          return i.showModal(modal);
+        }
+        const {data,error}=await supabase.from('discord_dev_work_items').select('*').eq('guild_id',guildId).eq('kind',kind).order('updated_at',{ascending:false}).limit(100);
+        if(error) throw error;
+        const now=Date.now(); let rows=data||[];
+        const filters={mine:x=>x.assigned_to===i.user.id,unassigned:x=>!x.assigned_to,overdue:x=>x.due_at&&new Date(x.due_at).getTime()<now&&!['COMPLETED','REJECTED','ARCHIVED'].includes(x.status),urgent:x=>x.priority==='URGENT',open:x=>x.status==='OPEN',claimed:x=>x.status==='CLAIMED',progress:x=>x.status==='IN_PROGRESS',review:x=>x.status==='REVIEW',completed:x=>x.status==='COMPLETED',rejected:x=>x.status==='REJECTED',archived:x=>x.status==='ARCHIVED',deadlines:x=>x.due_at&&!['COMPLETED','REJECTED','ARCHIVED'].includes(x.status),recent:()=>true,needsreview:x=>x.status==='REVIEW',unclaim:x=>Boolean(x.claimed_by)};
+        if(filters[action]) rows=rows.filter(filters[action]);
+        if(action==='all') rows=data||[];
+        if(action==='stats') {
+          const counts={}; for(const x of data||[]) counts[x.status]=(counts[x.status]||0)+1;
+          const priorities={}; for(const x of data||[]) priorities[x.priority]=(priorities[x.priority]||0)+1;
+          return i.reply({embeds:[card(kindLabel(kind)+' • Statistics','Total: '+data.length+'\nBy status: '+(Object.entries(counts).map(([k,v])=>statusLabel(k)+': '+v).join(' • ')||'None')+'\nBy priority: '+(Object.entries(priorities).map(([k,v])=>k+': '+v).join(' • ')||'None'))],ephemeral:true});
+        }
+        if(action==='workload') {
+          const counts={}; for(const x of data||[]) if(x.assigned_to) counts[x.assigned_to]=(counts[x.assigned_to]||0)+1;
+          return i.reply({content:'Staff workload\n'+(Object.entries(counts).sort((a,b)=>b[1]-a[1]).map(([id,n])=>'<@'+id+'> — '+n+' item(s)').join('\n')||'No assignments yet.'),ephemeral:true,allowedMentions:{parse:[]}});
+        }
+        if(action==='help') return i.reply({content:'Use the buttons for search, personal work, unassigned/overdue/urgent queues, status filters, statistics, workload, deadlines, recent updates, review queue, handover and export. Open a record to claim, assign, edit, change priority/status, set deadlines, add updates or archive it.',ephemeral:true});
+        if(action==='export') {
+          const csv=['id,title,status,priority,assigned_to,due_at',...(data||[]).map(x=>[x.id,JSON.stringify(x.title),x.status,x.priority,x.assigned_to||'',x.due_at||''].join(','))].join('\n');
+          return i.reply({content:'CSV export\n'+csv.slice(0,1700),ephemeral:true});
+        }
+        if(action==='handoff') rows=rows.filter(x=>!['COMPLETED','REJECTED','ARCHIVED'].includes(x.status));
+        if(action==='deadlines') rows.sort((a,b)=>new Date(a.due_at||'2999-01-01')-new Date(b.due_at||'2999-01-01'));
+        const lines=rows.slice(0,15).map(x=>'• '+safe(x.title,70)+' — '+statusLabel(x.status)+' · '+x.priority+' · '+x.id.slice(0,8)+(x.due_at?' · '+new Date(x.due_at).toLocaleString():''));
+        return i.reply({content:kindLabel(kind)+' • '+action+' ('+rows.length+')\n'+(lines.join('\n')||'No matching records.'),ephemeral:true,allowedMentions:{parse:[]}});
       }
       if(i.isStringSelectMenu()&&i.customId.startsWith('dev_tools_')) {
         if(!isStaff(i)) return i.reply({content:'Staff access required.',ephemeral:true});
