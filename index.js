@@ -2260,10 +2260,21 @@ async function ensureStaffPanelCategory() {
   const developmentStaffRoleId='1587776567449362512';
   const developmentStaffRole=await guild.roles.fetch(developmentStaffRoleId).catch(()=>null);
   if(!developmentStaffRole) throw new Error('Development workspace staff role is missing: '+developmentStaffRoleId);
+  // Staff can use the workspace as normal chat as well as interactive bot panels.
   const developmentOverwrites=[
     {id:guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},
-    {id:developmentStaffRole.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.EmbedLinks,PermissionFlagsBits.AttachFiles,PermissionFlagsBits.UseApplicationCommands]},
-    {id:client.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.ManageChannels,PermissionFlagsBits.ManageMessages,PermissionFlagsBits.EmbedLinks,PermissionFlagsBits.AttachFiles]}
+    {id:developmentStaffRole.id,allow:[
+      PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,
+      PermissionFlagsBits.SendMessagesInThreads,PermissionFlagsBits.CreatePublicThreads,PermissionFlagsBits.CreatePrivateThreads,
+      PermissionFlagsBits.AddReactions,PermissionFlagsBits.EmbedLinks,PermissionFlagsBits.AttachFiles,
+      PermissionFlagsBits.UseApplicationCommands,PermissionFlagsBits.UseExternalEmojis,PermissionFlagsBits.UseExternalStickers
+    ]},
+    {id:client.user.id,allow:[
+      PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,
+      PermissionFlagsBits.SendMessagesInThreads,PermissionFlagsBits.CreatePublicThreads,PermissionFlagsBits.CreatePrivateThreads,
+      PermissionFlagsBits.ManageThreads,PermissionFlagsBits.ManageChannels,PermissionFlagsBits.ManageMessages,
+      PermissionFlagsBits.AddReactions,PermissionFlagsBits.EmbedLinks,PermissionFlagsBits.AttachFiles
+    ]}
   ];
   let developmentCategory=guild.channels.cache.find(ch=>ch.type===ChannelType.GuildCategory&&ch.name==='SERVER DEVELOPMENT');
   if(!developmentCategory) developmentCategory=await guild.channels.create({
@@ -2282,7 +2293,7 @@ async function ensureStaffPanelCategory() {
   for(const [name,topic] of developmentChannels) {
     let channel=guild.channels.cache.find(ch=>ch.type===ChannelType.GuildText&&ch.parentId===developmentCategory.id&&ch.name===name);
     if(!channel) channel=await guild.channels.create({
-      name,type:ChannelType.GuildText,parent:developmentCategory.id,topic,
+      name,type:ChannelType.GuildText,parent:developmentCategory.id,topic,permissionOverwrites:developmentOverwrites,
       reason:'Create private server-development staff workspace channel'
     });
     else {
