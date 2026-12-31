@@ -1,5 +1,5 @@
 import {
-  SlashCommandBuilder, REST, Routes, EmbedBuilder, PermissionFlagsBits
+  SlashCommandBuilder, REST, Routes, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle
 } from 'discord.js';
 
 const STAFF_ROLE='1587776567449362512';
@@ -34,19 +34,24 @@ function quotaPassed(messages,partnerships) {
 function extractInvite(text) {
   return String(text||'').match(/https?:\/\/(?:www\.)?(?:discord\.gg\/[A-Za-z0-9-]+|discord(?:app)?\.com\/invite\/[A-Za-z0-9-]+)/i)?.[0]||null;
 }
+function quotaButtonRows() {
+  const items=[
+    ['my','My Quota','📊',ButtonStyle.Primary],['progress','Staff Progress','👥',ButtonStyle.Primary],['submit','Submit Partnership','🤝',ButtonStyle.Success],['rules','Quota Rules','📜',ButtonStyle.Secondary],['refresh','Refresh Panel','🔄',ButtonStyle.Secondary],
+    ['leaderboard','Leaderboard','🏆',ButtonStyle.Primary],['standing','My Standing','📍',ButtonStyle.Secondary],['qualified','Qualified Staff','✅',ButtonStyle.Success],['inprogress','Needs Progress','⏳',ButtonStyle.Secondary],['partners','Partnership Stats','🤝',ButtonStyle.Secondary],
+    ['channels','Tracked Channels','💬',ButtonStyle.Secondary],['summary','Weekly Summary','🗓️',ButtonStyle.Secondary],['activity','Activity Snapshot','⚡',ButtonStyle.Secondary],['eligibility','Eligibility Check','🔎',ButtonStyle.Secondary],['howto','How to Qualify','🎯',ButtonStyle.Secondary],
+    ['faq','Quota FAQ','❔',ButtonStyle.Secondary],['directory','Staff Directory','📋',ButtonStyle.Secondary],['refreshme','Refresh My View','♻️',ButtonStyle.Secondary]
+  ];
+  return [0,1,2,3].map(n=>new ActionRowBuilder().addComponents(...items.slice(n*5,n*5+5).map(([id,label,emoji,style])=>new ButtonBuilder().setCustomId('quota:'+id).setLabel(label).setEmoji(emoji).setStyle(style))));
+}
 function weekEmbed(weekStart,lines) {
-  return new EmbedBuilder()
-    .setColor(0x67d5ff)
-    .setTitle('✦ SOLACECORE • WEEKLY STAFF QUOTA')
-    .setDescription('**WEEK OF:** '+weekStart+' · India Standard Time\\n**Quota tracking begins:** Monday, 4 January 2027\\n\\nThis is the live weekly staff quota command centre. Progress refreshes automatically.')
+  return new EmbedBuilder().setColor(0x67d5ff).setTitle('✦ SOLACECORE • WEEKLY STAFF QUOTA')
+    .setDescription('**WEEK OF:** '+weekStart+' · India Standard Time\n**Quota tracking begins:** Monday, 4 January 2027\n\nThis is the live weekly staff quota command centre. Progress refreshes automatically.')
     .addFields(
-      {name:'🎯 QUALIFICATION',value:'**ROUTE A** · 20 tracked messages **+** 1 verified partnership\\n**ROUTE B** · 50 tracked messages · no partnership required',inline:false},
+      {name:'🎯 QUALIFICATION',value:'**ROUTE A** · 20 tracked messages **+** 1 verified partnership\n**ROUTE B** · 50 tracked messages · no partnership required',inline:false},
       {name:'💬 TRACKED CHATS',value:'Only messages in <#1585716736467140640> and <#1576974959366901770> count. Other channels do not contribute to quota.',inline:false},
       {name:'👥 WHO IS INCLUDED',value:'Members with the shared staff role are counted. **Owners and Co-Owners are exempt.** No automatic rank changes or demotions are performed.',inline:false},
-      {name:'📈 STAFF PROGRESS',value:(lines.join('\\n').slice(0,1024)||'No eligible staff members found.'),inline:false}
-    )
-    .setFooter({text:'solace-staff-quota-week-'+weekStart+' • Use /quota-status for private progress'})
-    .setTimestamp();
+      {name:'📈 STAFF PROGRESS',value:(lines.join('\n').slice(0,1024)||'No eligible staff members found.'),inline:false}
+    ).setFooter({text:'solace-staff-quota-week-'+weekStart+' • Use /quota-status for private progress'}).setTimestamp();
 }
 
 export function installStaffQuotas(client,supabase,guildId,token,logError=()=>{}) {
@@ -182,8 +187,8 @@ export function installStaffQuotas(client,supabase,guildId,token,logError=()=>{}
     const recent=await channel.messages.fetch({limit:50});
     const marker='solace-staff-quota-week-'+weekStart;
     const previous=[...recent.values()].find(m=>m.author.id===client.user.id&&m.embeds.some(e=>e.footer?.text?.includes(marker)));
-    if(previous) await previous.edit({embeds:[panel],allowedMentions:{parse:[]}});
-    else await channel.send({embeds:[panel],allowedMentions:{parse:[]}});
+    if(previous) await previous.edit({embeds:[panel],components:quotaButtonRows(),allowedMentions:{parse:[]}});
+    else await channel.send({embeds:[panel],components:quotaButtonRows(),allowedMentions:{parse:[]}});
     console.log('[SolaceCore StaffQuota] Weekly quota centre synced for '+weekStart+' ('+members.length+' eligible staff).');
   }
 
@@ -236,6 +241,71 @@ export function installStaffQuotas(client,supabase,guildId,token,logError=()=>{}
       });
       if(activityError&&activityError.code!=='23505') logError('staff message activity record',activityError);
     } catch(e) { logError('staff quota message tracking',e); }
+  });
+
+  client.on('interactionCreate',async i=>{
+    try {
+      if(i.isButton()&&i.customId.startsWith('quota:')) {
+        const action=i.customId.slice(6),member=await i.guild.members.fetch(i.user.id).catch(()=>null);
+        if(action==='submit') {
+          if(!isEligible(member)) return i.reply({content:'Only eligible non-owner staff can submit partnership credit.',ephemeral:true});
+          const modal=new ModalBuilder().setCustomId('quota:partnership-modal').setTitle('Submit verified partnership');
+          const partner=new TextInputBuilder().setCustomId('partner_name').setLabel('Partner community name').setStyle(TextInputStyle.Short).setMaxLength(80).setRequired(true);
+          const staff=new TextInputBuilder().setCustomId('staff_member_id').setLabel('Credited staff member ID').setStyle(TextInputStyle.Short).setMaxLength(24).setRequired(true).setValue(i.user.id);
+          const link=new TextInputBuilder().setCustomId('announcement_link').setLabel('Accepted announcement message link').setStyle(TextInputStyle.Short).setMaxLength(300).setRequired(true);
+          return i.showModal(modal.addComponents(new ActionRowBuilder().addComponents(partner),new ActionRowBuilder().addComponents(staff),new ActionRowBuilder().addComponents(link)));
+        }
+        const week=currentWeekStartIST(),counts=await getProgress(week),members=await eligibleMembers();
+        const rows=members.map(m=>({member:m,...(counts.get(m.id)||{messages:0,partnerships:0})}));
+        const mine=rows.find(x=>x.member.id===i.user.id)||{messages:0,partnerships:0};
+        const passed=rows.filter(x=>quotaPassed(x.messages,x.partnerships));
+        const sorted=[...rows].sort((x,y)=>y.messages-x.messages||y.partnerships-x.partnerships);
+        const fmt=x=>'<@'+x.member.id+'> · '+x.messages+'/50 messages · '+x.partnerships+'/1 partnership'+(quotaPassed(x.messages,x.partnerships)?' · ✅ Qualified':'');
+        let title='✦ Quota Command Centre',description='';
+        switch(action) {
+          case 'my': case 'refreshme': title='📊 Your Quota'; description=isEligible(member)?'**Week:** '+week+' (IST)\n**Messages:** '+mine.messages+'/50\n**Partnerships:** '+mine.partnerships+'/1\n**Status:** '+(quotaPassed(mine.messages,mine.partnerships)?'✅ Qualified':'⏳ In progress'):'You are exempt from quota tracking.'; break;
+          case 'progress': case 'directory': title=action==='progress'?'👥 Staff Progress':'📋 Eligible Staff Directory'; description=rows.slice(0,20).map(fmt).join('\n')||'No eligible staff found.'; break;
+          case 'leaderboard': title='🏆 Weekly Leaderboard'; description=sorted.slice(0,15).map((x,n)=>(n+1)+'. '+fmt(x)).join('\n')||'No progress recorded yet.'; break;
+          case 'standing': title='📍 Your Standing'; description=isEligible(member)?'Rank **#'+(sorted.findIndex(x=>x.member.id===i.user.id)+1)+'** of '+rows.length+' eligible staff.\n'+fmt(mine):'You are exempt from quota ranking.'; break;
+          case 'qualified': title='✅ Qualified Staff'; description=passed.map(fmt).join('\n')||'No staff have qualified yet.'; break;
+          case 'inprogress': title='⏳ Needs Progress'; description=rows.filter(x=>!quotaPassed(x.messages,x.partnerships)).map(fmt).join('\n')||'Everyone is qualified.'; break;
+          case 'partners': title='🤝 Partnership Stats'; description='**Verified partnerships:** '+rows.reduce((n,x)=>n+x.partnerships,0)+'\n**Staff with a partnership:** '+rows.filter(x=>x.partnerships>0).length; break;
+          case 'channels': title='💬 Tracked Chats'; description='Only <#1585716736467140640> and <#1576974959366901770> count. Other channels do not contribute.'; break;
+          case 'summary': title='🗓️ Weekly Summary'; description='**Week:** '+week+' (IST)\n**Eligible:** '+rows.length+'\n**Qualified:** '+passed.length+'\n**Messages:** '+rows.reduce((n,x)=>n+x.messages,0)+'\n**Partnerships:** '+rows.reduce((n,x)=>n+x.partnerships,0); break;
+          case 'activity': title='⚡ Activity Snapshot'; description='**Tracked messages:** '+rows.reduce((n,x)=>n+x.messages,0)+'\n**Active staff:** '+rows.filter(x=>x.messages>0).length+'\n**No messages yet:** '+rows.filter(x=>x.messages===0).length; break;
+          case 'eligibility': title='🔎 Eligibility'; description=isEligible(member)?'✅ You are eligible for quota tracking.':'You are not eligible: Owners and Co-Owners are exempt; other staff must hold the shared staff role.'; break;
+          case 'rules': case 'howto': title='🎯 Quota Rules'; description='**Route A:** 20 messages in tracked chats + 1 verified partnership.\n**Route B:** 50 messages in tracked chats.\nOwners and Co-Owners are exempt. Bot messages do not count. No automatic rank changes or demotions.'; break;
+          case 'faq': title='❔ Quota FAQ'; description='**Start:** 4 January 2027.\n**Where?** The two tracked chats.\n**Bots count?** No.\n**Partnership proof?** Use Submit Partnership.\n**Automatic demotions?** No.'; break;
+          case 'refresh': await syncQuotaCentre(); title='🔄 Panel Refreshed'; description='The existing quota panel has been updated with the latest progress.'; break;
+          default: return i.reply({content:'Unknown quota action.',ephemeral:true});
+        }
+        return i.reply({embeds:[new EmbedBuilder().setColor(0x67d5ff).setTitle(title).setDescription(description.slice(0,4000)).setFooter({text:'Week '+week+' · SolaceCore'})],ephemeral:true,allowedMentions:{parse:[]}});
+      }
+      if(i.isModalSubmit()&&i.customId==='quota:partnership-modal') {
+        const actor=await i.guild.members.fetch(i.user.id).catch(()=>null);
+        if(!isEligible(actor)) return i.reply({content:'Only eligible non-owner staff can submit partnership credit.',ephemeral:true});
+        const targetId=i.fields.getTextInputValue('staff_member_id').trim(),partnerName=safe(i.fields.getTextInputValue('partner_name'),80),link=i.fields.getTextInputValue('announcement_link').trim();
+        const target=await i.guild.members.fetch(targetId).catch(()=>null);
+        if(!isEligible(target)) return i.reply({content:'Credited staff member must be eligible and cannot be an Owner or Co-Owner.',ephemeral:true});
+        const match=link.match(/^https?:\/\/discord\.com\/channels\/(\d+)\/(\d+)\/(\d+)$/);
+        if(!match||match[1]!==guildId) return i.reply({content:'Use a Discord message link from this server.',ephemeral:true});
+        const channel=await client.channels.fetch(match[2]).catch(()=>null);
+        if(!channel?.isTextBased()||channel.guildId!==guildId) return i.reply({content:'I could not access that announcement channel.',ephemeral:true});
+        const announcement=await channel.messages.fetch(match[3]).catch(()=>null);
+        if(!announcement) return i.reply({content:'That announcement could not be found.',ephemeral:true});
+        const body=[announcement.content,...announcement.embeds.map(e=>[e.title,e.description,...(e.fields||[]).flatMap(x=>[x.name,x.value])].filter(Boolean).join(' '))].join(' ');
+        const invite=extractInvite(body);
+        if(!invite||!body.toLowerCase().includes(partnerName.toLowerCase())||!/(accepted|approved|official(?:ly)? partner)/i.test(body)) return i.reply({content:'Announcement must name the partner, include its Discord invite and confirm accepted/approved/official status.',ephemeral:true});
+        const {error}=await supabase.from('discord_staff_quota_partnerships').insert({guild_id:guildId,discord_user_id:targetId,partner_name:partnerName,invite_url:invite,announcement_url:link,source_type:announcement.author.bot?'BOT':'USER',verified_by:i.user.id,week_start:currentWeekStartIST()});
+        if(error?.code==='23505') return i.reply({content:'That announcement has already been credited.',ephemeral:true});
+        if(error) throw error;
+        await syncQuotaCentre().catch(e=>logError('quota panel refresh after partnership',e));
+        return i.reply({content:'✅ Verified partnership credit saved for <@'+targetId+'>.',ephemeral:true,allowedMentions:{users:[targetId]}});
+      }
+    } catch(e) {
+      logError('staff quota button interaction',e);
+      if(!i.replied&&!i.deferred) await i.reply({content:'That quota action failed. Please try again or contact an Owner.',ephemeral:true}).catch(()=>{});
+    }
   });
 
   client.on('interactionCreate',async i=>{
