@@ -82,6 +82,10 @@ const commands = [
 
   new SlashCommandBuilder().setName('staff-leave-review').setDescription('Approve or decline a staff leave request').addStringOption(o=>o.setName('request_id').setDescription('Request UUID').setRequired(true)).addStringOption(o=>o.setName('decision').setDescription('Decision').setRequired(true).addChoices({name:'Approve',value:'APPROVED'},{name:'Decline',value:'DECLINED'})).addStringOption(o=>o.setName('note').setDescription('Review note').setRequired(false)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder().setName('staff-action').setDescription('Record a staff action and optionally update a role').addUserOption(o=>o.setName('member').setDescription('Staff member').setRequired(true)).addStringOption(o=>o.setName('action').setDescription('Action').setRequired(true).addChoices({name:'Promotion',value:'PROMOTION'},{name:'Strike',value:'STRIKE'},{name:'Leave started',value:'LEAVE_START'},{name:'Leave ended',value:'LEAVE_END'})).addStringOption(o=>o.setName('details').setDescription('Reason or notes').setRequired(true)).addRoleOption(o=>o.setName('role').setDescription('Role to add/remove').setRequired(false)).setDefaultMemberPermissions(PermissionFlagsBits.ManageRoles),
+  new SlashCommandBuilder().setName('staff-warning').setDescription('Issue and record a formal staff warning').addUserOption(o=>o.setName('member').setDescription('Staff member').setRequired(true)).addStringOption(o=>o.setName('reason').setDescription('Reason for the warning').setMaxLength(900).setRequired(true)).addStringOption(o=>o.setName('evidence').setDescription('Evidence link or context').setMaxLength(500).setRequired(false)).setDefaultMemberPermissions(PermissionFlagsBits.ManageRoles),
+  new SlashCommandBuilder().setName('staff-strike').setDescription('Issue and record a formal staff strike').addUserOption(o=>o.setName('member').setDescription('Staff member').setRequired(true)).addStringOption(o=>o.setName('reason').setDescription('Reason for the strike').setMaxLength(900).setRequired(true)).addStringOption(o=>o.setName('evidence').setDescription('Evidence link or context').setMaxLength(500).setRequired(false)).setDefaultMemberPermissions(PermissionFlagsBits.ManageRoles),
+  new SlashCommandBuilder().setName('staff-demote').setDescription('Demote a staff member and record the decision').addUserOption(o=>o.setName('member').setDescription('Staff member').setRequired(true)).addRoleOption(o=>o.setName('remove_role').setDescription('Current rank role to remove').setRequired(true)).addRoleOption(o=>o.setName('add_role').setDescription('Lower rank role to assign').setRequired(true)).addStringOption(o=>o.setName('reason').setDescription('Reason for the demotion').setMaxLength(900).setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.ManageRoles),
+  new SlashCommandBuilder().setName('staff-discipline-history').setDescription('View warning, strike and demotion history').addUserOption(o=>o.setName('member').setDescription('Staff member to inspect').setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.ManageRoles),
   new SlashCommandBuilder().setName('raid-protection').setDescription('Configure join-burst alerts and optional quarantine').addBooleanOption(o=>o.setName('enabled').setDescription('Enable protection').setRequired(false)).addIntegerOption(o=>o.setName('threshold').setDescription('Join threshold').setMinValue(3).setMaxValue(30).setRequired(false)).addIntegerOption(o=>o.setName('window_seconds').setDescription('Detection window').setMinValue(10).setMaxValue(120).setRequired(false)).addIntegerOption(o=>o.setName('min_account_days').setDescription('Quarantine accounts younger than this').setMinValue(0).setMaxValue(30).setRequired(false)).addRoleOption(o=>o.setName('quarantine_role').setDescription('Optional restricted role').setRequired(false)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder().setName('minecraft-leaderboard').setDescription('Show top Minecraft players').addStringOption(o=>o.setName('metric').setDescription('Metric').setRequired(true).addChoices({name:'Kills',value:'kills'},{name:'Playtime',value:'playtime_seconds'})).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder().setName('staff-record').setDescription('Record a staff workflow action').addUserOption(o=>o.setName('member').setDescription('Staff member').setRequired(true)).addStringOption(o=>o.setName('action').setDescription('Workflow action').setRequired(true).addChoices({name:'Promotion',value:'PROMOTION'},{name:'Strike',value:'STRIKE'},{name:'Leave started',value:'LEAVE_START'},{name:'Leave ended',value:'LEAVE_END'},{name:'Interview',value:'INTERVIEW'})).addStringOption(o=>o.setName('details').setDescription('Reason or notes').setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
@@ -476,6 +480,7 @@ const MC_TICKET_CATEGORIES = [
   ['mc_suggestion','Server Suggestion'],['mc_event','Minecraft Event Help'],['mc_ban','Ban / Mute Appeal'],['mc_recovery','Progress / Data Recovery'],['mc_other','Other Minecraft Issue']
 ];
 const DC_TICKET_CATEGORIES = [
+  ['dc_emergency','🚨 Emergency / Urgent Help'],
   ['dc_general','General Discord Help'],['dc_verify','Verification / Access'],['dc_roles','Roles / Role Requests'],['dc_channels','Channel Access Issue'],['dc_account','Discord Account Help'],
   ['dc_bot','Bot Not Responding'],['dc_commands','Bot Commands Help'],['dc_link','Account Linking Help'],['dc_events','Discord Event Support'],['dc_teams','Teams / Captain Voting'],
   ['dc_brackets','Tournament Brackets'],['dc_tickets','Ticket System Issue'],['dc_voice','Voice Channel Issue'],['dc_text','Text Channel Issue'],['dc_messages','Message / Chat Issue'],
@@ -502,6 +507,7 @@ function solaceEmojiText(keywords=[],slot=0,fallback='✨') {
 }
 const TICKET_CATEGORY_HELP = {
   general:'General questions or help that does not fit another topic.',
+  emergency:'Urgent SolaceCore server or Discord issue requiring immediate staff attention.',
   login:'Cannot join, login errors, whitelist or access problems.',
   connection:'Lag, high ping, timeouts or frequent disconnects.',
   account:'Account access, profile or username-related help.',
@@ -556,7 +562,7 @@ const TICKET_CATEGORY_HELP = {
   server:'Discord server setup or configuration issue.'
 };
 const TICKET_CATEGORY_EMOJI = {
-  general:'💬',login:'🚪',connection:'📶',account:'👤',link:'🔗',rank:'🏅',rankup:'⬆️',
+  emergency:'🚨',general:'💬',login:'🚪',connection:'📶',account:'👤',link:'🔗',rank:'🏅',rankup:'⬆️',
   purchase:'🛒',payment:'💳',refund:'↩️',lifesteal:'❤️',survival:'🌲',prison:'⛓️',
   oneblock:'🧱',ffa:'⚔️',items:'📦',inventory:'🎒',economy:'💰',trade:'🤝',clan:'🛡️',
   claim:'🏡',grief:'🚨',player:'👮',staff:'🧑‍💼',bug:'🐛',suggestion:'💡',event:'📅',
@@ -704,10 +710,10 @@ async function createTicket(interaction, topic, category='general') {
       new ButtonBuilder().setCustomId('solace_ticket_close').setLabel('Close Ticket').setEmoji('🔒').setStyle(ButtonStyle.Danger)
     );
     await channel.send({
-      content:interaction.user.toString(),
+      content:interaction.user.toString()+(emergency?' <@&1587776567449362512>':''),
       embeds:[ticketPanelEmbed],
       components:[ticketControls,priorityMenu,closeControls],
-      allowedMentions:{users:[interaction.user.id]}
+      allowedMentions:{users:[interaction.user.id],roles:emergency?['1587776567449362512']:[]}
     });
     return interaction.editReply({content:`Your private ticket is ready: ${channel}`,ephemeral:true});
   } catch(error) {
@@ -2123,6 +2129,45 @@ Your application is private and only the designated application reviewers can ac
       const user=await client.users.fetch(data.discord_user_id).catch(()=>null);
       if(user) await user.send('Your SolaceCore leave request was '+decision.toLowerCase()+'.').catch(()=>{});
       return i.reply({content:'Leave request '+decision.toLowerCase()+'.',ephemeral:true});
+    }
+    if(['staff-warning','staff-strike','staff-demote','staff-discipline-history'].includes(cmd)) {
+      if(!i.memberPermissions?.has(PermissionFlagsBits.ManageRoles)) return i.reply({content:'You need Manage Roles permission to use staff discipline tools.',ephemeral:true});
+      const target=i.options.getUser('member');
+      const member=await i.guild.members.fetch(target.id).catch(()=>null);
+      if(!member) return i.reply({content:'That staff member is not in this server.',ephemeral:true});
+      if(member.roles.cache.has('1576974641329868941')||member.roles.cache.has('1576974650695491716')) return i.reply({content:'Owner and Co-Owner accounts are excluded from staff discipline actions.',ephemeral:true});
+      if(!member.roles.cache.has('1587776567449362512')) return i.reply({content:'The selected member does not have the shared staff role.',ephemeral:true});
+      if(member.id===i.user.id||member.roles.highest.position>=i.member.roles.highest.position) return i.reply({content:'You cannot apply staff discipline to yourself or someone at/equal to your highest role.',ephemeral:true});
+      if(cmd==='staff-discipline-history') {
+        const {data,error}=await supabase.from('discord_staff_records').select('action,details,actor_id,created_at').eq('guild_id',i.guildId).eq('discord_user_id',target.id).in('action',['WARNING','STRIKE','DEMOTION']).order('created_at',{ascending:false}).limit(15);
+        if(error) throw error;
+        const body=(data||[]).map((x,n)=>'**'+(n+1)+'. '+x.action+'** • <t:'+Math.floor(new Date(x.created_at).getTime()/1000)+':R>\nBy <@'+x.actor_id+'> • '+clean(x.details?.reason||x.details?.notes||'No reason recorded',180)).join('\n\n')||'No warning, strike or demotion records found.';
+        return i.reply({embeds:[embed('Staff discipline history • '+target.username,body,0xe0a13a)],ephemeral:true});
+      }
+      const reason=clean(i.options.getString('reason'),900);
+      const action=cmd==='staff-warning'?'WARNING':cmd==='staff-strike'?'STRIKE':'DEMOTION';
+      let removedRole=null,addedRole=null;
+      if(cmd==='staff-demote') {
+        removedRole=i.options.getRole('remove_role');
+        addedRole=i.options.getRole('add_role');
+        if(removedRole.id===addedRole.id) return i.reply({content:'Choose two different roles for a demotion.',ephemeral:true});
+        if(!member.roles.cache.has(removedRole.id)) return i.reply({content:'The member does not currently have the selected role to remove.',ephemeral:true});
+        if(removedRole.managed||addedRole.managed||removedRole.position>=i.guild.members.me.roles.highest.position||addedRole.position>=i.guild.members.me.roles.highest.position) return i.reply({content:'The bot cannot manage one of those roles. Check the bot role hierarchy.',ephemeral:true});
+        if(removedRole.position>=i.member.roles.highest.position||addedRole.position>=i.member.roles.highest.position) return i.reply({content:'You cannot change a role at or above your highest role.',ephemeral:true});
+        await member.roles.remove(removedRole,'SolaceCore staff demotion: '+reason);
+        try { await member.roles.add(addedRole,'SolaceCore staff demotion: '+reason); }
+        catch(error) { await member.roles.add(removedRole,'Rollback failed staff demotion').catch(()=>{}); throw error; }
+      }
+      const evidence=clean(i.options.getString('evidence')||'',500);
+      const {error}=await supabase.from('discord_staff_records').insert({
+        guild_id:i.guildId,discord_user_id:target.id,action,
+        details:{reason,evidence,removed_role_id:removedRole?.id||null,added_role_id:addedRole?.id||null},
+        actor_id:i.user.id
+      });
+      if(error) throw error;
+      const notice=cmd==='staff-warning'?'formal warning':cmd==='staff-strike'?'formal strike':'staff demotion';
+      await target.send({embeds:[embed('SolaceCore • Staff '+notice,'**Action:** '+action+'\n**Reason:** '+reason+(evidence?'\n**Evidence:** '+evidence:'')+(removedRole?'\n**Rank change:** '+removedRole.name+' → '+addedRole.name:''),0xe0a13a)]}).catch(()=>{});
+      return i.reply({content:'Recorded **'+action+'** for '+target+'.'+(removedRole?' Rank updated: **'+removedRole.name+' → '+addedRole.name+'**.':''),ephemeral:true});
     }
     if(cmd==='staff-action'||cmd==='staff-record') {
       const target=i.options.getUser('member'), action=i.options.getString('action'), details=clean(i.options.getString('details'),1000);
