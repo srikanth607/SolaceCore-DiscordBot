@@ -12,8 +12,11 @@ const MIN_MESSAGES_PARTNER=20;
 const MIN_MESSAGES_ALTERNATE=50;
 const safe=(v,n=120)=>String(v??'').replace(/[\u0000-\u001f]/g,' ').trim().slice(0,n);
 
+const QUOTA_LAUNCH_DATE='2027-01-04';
 function currentWeekStartIST() {
   const local=new Date(Date.now()+330*60*1000);
+  const today=local.toISOString().slice(0,10);
+  if(today<QUOTA_LAUNCH_DATE) return QUOTA_LAUNCH_DATE;
   const day=local.getUTCDay();
   local.setUTCDate(local.getUTCDate()-((day+6)%7));
   local.setUTCHours(0,0,0,0);
@@ -103,7 +106,10 @@ export function installStaffQuotas(client,supabase,guildId,token,logError=()=>{}
   }
 
   async function syncReminders() {
-    const weekStart=currentWeekStartIST(),members=await eligibleMembers(),counts=await getProgress(weekStart);
+    const weekStart=currentWeekStartIST();
+    const today=new Date(Date.now()+330*60*1000).toISOString().slice(0,10);
+    if(today<weekStart) return;
+    const members=await eligibleMembers(),counts=await getProgress(weekStart);
     const channel=await client.channels.fetch(REMINDER_CHANNEL).catch(()=>null);
     if(!channel?.isTextBased()) throw new Error('Configured quota reminder channel is unavailable.');
     const now=Date.now(),eligibleForReminder=[];
