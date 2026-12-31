@@ -2455,17 +2455,17 @@ async function ensureStaffLOAPanel() {
   ];
   await review.permissionOverwrites.set(reviewOverwrites,'Restrict staff LOA reviews to designated reviewers and bot');
   const panel=embed('✦ SOLACECORE • STAFF LEAVE PORTAL',
-    '**Need time away from staff duties? Submit it here — privately.**\\n'+
-    'No public messages or ticket needed. Use the buttons below; the bot guides you through each step.\\n\\n'+
-    '**① REQUEST LEAVE**\\n'+
-    'Choose your start date, expected return date and a short reason in the private form.\\n\\n'+
-    '**② TRACK YOUR REQUEST**\\n'+
-    'Open **My requests** to see pending, approved, declined or withdrawn requests. You can withdraw a request while it is still pending.\\n\\n'+
-    '**③ WAIT FOR CONFIRMATION**\\n'+
-    'Management reviews requests in a private queue. You will receive a DM when a decision is made. A request is not approved until you receive confirmation.\\n\\n'+
-    '**DATE FORMAT**\\n'+
-    'Use date + time + timezone, for example: `2027-01-02T09:00:00+05:30`. If you do not know your return date, leave it blank.\\n\\n'+
-    '**PRIVACY**\\n'+
+    '**Need time away from staff duties? Submit it here — privately.**\n'+
+    'No public messages or ticket needed. Use the buttons below; the bot guides you through each step.\n\n'+
+    '**① REQUEST LEAVE**\n'+
+    'Choose your start date, expected return date and a short reason in the private form.\n\n'+
+    '**② TRACK YOUR REQUEST**\n'+
+    'Open **My requests** to see pending, approved, declined or withdrawn requests. You can withdraw a request while it is still pending.\n\n'+
+    '**③ WAIT FOR CONFIRMATION**\n'+
+    'Management reviews requests in a private queue. You will receive a DM when a decision is made. A request is not approved until you receive confirmation.\n\n'+
+    '**DATE FORMAT**\n'+
+    'Use date + time + timezone, for example: `2027-01-02T09:00:00+05:30`. If you do not know your return date, leave it blank.\n\n'+
+    '**PRIVACY**\n'+
     'Keep the reason brief. Do not include passwords, login codes or sensitive personal details.',
     0x263b57).setFooter({text:'SolaceCore Staff Operations • '+marker+' • Staff-only portal'});
   const rows=[new ActionRowBuilder().addComponents(
