@@ -205,14 +205,14 @@ Want your Discord community to become an official SolaceCore partner? Submit an 
       if(!updated)return i.followUp({content:'This application was already reviewed.',ephemeral:true});
       if(approve) {
         const cleanPartnerText=(value,max=900)=>{
-          const text=String(value??'').replace(/\\\\n/g,' ').replace(/[\\r\\n\\t]+/g,' ').replace(/\\s{2,}/g,' ').trim();
+          const text=String(value??'').replace(/\\\n/g,' ').replace(/[\\r\n\\t]+/g,' ').replace(/\\s{2,}/g,' ').trim();
           return text.slice(0,max)||'Not provided.';
         };
         const serverName=cleanPartnerText(updated.server_name,80);
         const invite=String(updated.invite_url??'').trim();
-        const submittedDetails=String(updated.description??'').replace(/\\\\n/g,'\\n');
-        const aboutText=submittedDetails.split(/\\n\\s*\\*\\*Community activity:\\*\\*/i)[0];
-        const activityText=submittedDetails.match(/\\*\\*Community activity:\\*\\*\\s*([\\s\\S]*?)(?=\\n\\s*\\*\\*Partnership goals:\\*\\*|$)/i)?.[1];
+        const submittedDetails=String(updated.description??'').replace(/\\\n/g,'\\n');
+        const aboutText=submittedDetails.split(/\n\\s*\\*\\*Community activity:\\*\\*/i)[0];
+        const activityText=submittedDetails.match(/\\*\\*Community activity:\\*\\*\\s*([\\s\\S]*?)(?=\n\\s*\\*\\*Partnership goals:\\*\\*|$)/i)?.[1];
         const goalText=submittedDetails.match(/\\*\\*Partnership goals:\\*\\*\\s*([\\s\\S]*)$/i)?.[1];
         const nextReview=Math.floor((Date.now()+90*86400000)/1000);
         const feature=new EmbedBuilder()
@@ -350,7 +350,7 @@ Want your Discord community to become an official SolaceCore partner? Submit an 
           new ButtonBuilder().setCustomId('sc_partner_review_'+app.id+'_reject').setLabel('Reject').setStyle(ButtonStyle.Danger)
         );
         await reviewChannel.send({embeds:[reviewCard],components:[controls],allowedMentions:{users:[i.user.id]}});
-        await i.user.send({embeds:[card('Application received • '+name,'Your SolaceCore partner application has been received and sent to the review team.\\n\\n**Application ID:** `'+app.id+'`\\n**Status:** Pending review.',0x3498db)]}).catch(()=>{});
+        await i.user.send({embeds:[card('Application received • '+name,'Your SolaceCore partner application has been received and sent to the review team.\n\n**Application ID:** `'+app.id+'`\n**Status:** Pending review.',0x3498db)]}).catch(()=>{});
         return i.reply({content:'Your partner application has been submitted for staff review. The team has been notified. Application ID: '+app.id,ephemeral:true});
       }
       if(i.commandName==='partner-channel'){
@@ -498,7 +498,7 @@ Want your Discord community to become an official SolaceCore partner? Submit an 
         const member=i.options.getUser('member');
         const {data:notes,error}=await supabase.from('discord_member_case_notes').select('author_user_id,note,created_at').eq('guild_id',guildId).eq('discord_user_id',member.id).order('created_at',{ascending:false}).limit(10);
         if(error)throw error;
-        const body=(notes||[]).map((n,k)=>'**'+(k+1)+'.** '+safe(n.note,500)+'\\n<@'+n.author_user_id+'> · <t:'+Math.floor(new Date(n.created_at).getTime()/1000)+':R>').join('\\n\\n')||'No private staff notes recorded.';
+        const body=(notes||[]).map((n,k)=>'**'+(k+1)+'.** '+safe(n.note,500)+'\n<@'+n.author_user_id+'> · <t:'+Math.floor(new Date(n.created_at).getTime()/1000)+':R>').join('\n\n')||'No private staff notes recorded.';
         return i.reply({content:body.slice(0,1900),ephemeral:true});
       }
       if(i.commandName==='staff-performance'){
@@ -511,7 +511,7 @@ Want your Discord community to become an official SolaceCore partner? Submit an 
           const current=stats.get(row.claimed_by)||{opened:0,closed:0};
           current.opened++;if(row.status==='CLOSED')current.closed++;stats.set(row.claimed_by,current);
         }
-        const body=[...stats.entries()].sort((a,b)=>b[1].closed-a[1].closed).slice(0,10).map(([id,s],n)=>'**'+(n+1)+'.** <@'+id+'> — '+s.closed+' closed / '+s.opened+' claimed').join('\\n')||'No assigned tickets in the last 30 days.';
+        const body=[...stats.entries()].sort((a,b)=>b[1].closed-a[1].closed).slice(0,10).map(([id,s],n)=>'**'+(n+1)+'.** <@'+id+'> — '+s.closed+' closed / '+s.opened+' claimed').join('\n')||'No assigned tickets in the last 30 days.';
         return i.reply({ephemeral:true,embeds:[card('👥 Staff ticket workload • 30 days',body)]});
       }
       if(i.commandName==='ticket-report'){
@@ -524,7 +524,7 @@ Want your Discord community to become an official SolaceCore partner? Submit an 
         const avg=closed.filter(x=>x.closed_at).map(x=>(new Date(x.closed_at)-new Date(x.created_at))/60000).filter(Number.isFinite);
         const minutes=avg.length?Math.round(avg.reduce((a,b)=>a+b,0)/avg.length):null;
         const score=(ratings||[]).length?(ratings.reduce((a,b)=>a+b.rating,0)/ratings.length).toFixed(2):'No ratings yet';
-        return i.reply({ephemeral:true,embeds:[card('📈 Support workload','**Open:** '+open.length+'\\n**Closed (latest 500):** '+closed.length+'\\n**Urgent open:** '+urgent+'\\n**Claimed open:** '+open.filter(x=>x.claimed_by).length+'\\n**Average time to close:** '+(minutes===null?'Not enough data':minutes+' minutes')+'\\n**Average satisfaction:** '+score)]});
+        return i.reply({ephemeral:true,embeds:[card('📈 Support workload','**Open:** '+open.length+'\n**Closed (latest 500):** '+closed.length+'\n**Urgent open:** '+urgent+'\n**Claimed open:** '+open.filter(x=>x.claimed_by).length+'\n**Average time to close:** '+(minutes===null?'Not enough data':minutes+' minutes')+'\n**Average satisfaction:** '+score)]});
       }
     }
     if(i.isButton()&&i.customId.startsWith('solace_ticket_rate_')){
