@@ -1030,7 +1030,10 @@ Your completed application goes to the private staff review channel. Shortlisted
       new ButtonBuilder().setCustomId('sc_staff_review_'+app.id+'_APPROVED').setLabel('Accept').setStyle(ButtonStyle.Success),
       new ButtonBuilder().setCustomId('sc_staff_review_'+app.id+'_DECLINED').setLabel('Deny').setStyle(ButtonStyle.Danger)
     );
-    const posted=await review.send({embeds:reviewEmbeds,components:[reviewButtons],allowedMentions:{users:[app.discord_user_id]}});
+    const answerButtons=new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('sc_staff_answers_'+app.id).setLabel('View full answers').setEmoji('📋').setStyle(ButtonStyle.Secondary)
+    );
+    const posted=await review.send({embeds:reviewEmbeds,components:[reviewButtons,answerButtons],allowedMentions:{users:[app.discord_user_id]}});
     const {data:submitted,error:submitError}=await supabase.from('discord_staff_applications').update({status:'SUBMITTED',current_question:questions.length,minecraft_username:app.answers?.minecraft_username||null,position:app.answers?.preferred_role||app.application_type}).eq('id',app.id).eq('status','DRAFT').select('id').maybeSingle();
     if(submitError||!submitted) {
       await posted.delete().catch(()=>{});
@@ -1168,7 +1171,10 @@ Your completed application goes to the private staff review channel. Shortlisted
       new ButtonBuilder().setCustomId('sc_staff_review_'+app.id+'_ON_HOLD').setLabel('Hold').setStyle(ButtonStyle.Secondary),
       new ButtonBuilder().setCustomId('sc_staff_review_'+app.id+(nextStatus==='APPROVED'?'_DECLINED':'_APPROVED')).setLabel(nextStatus==='APPROVED'?'Revoke / Deny':'Accept').setStyle(nextStatus==='APPROVED'?ButtonStyle.Danger:ButtonStyle.Success)
     );
-    await i.message.edit({embeds:reviewEmbeds,components:[reviewControls],allowedMentions:{parse:[]}});
+    const answerControls=new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('sc_staff_answers_'+app.id).setLabel('View full answers').setEmoji('📋').setStyle(ButtonStyle.Secondary)
+    );
+    await i.message.edit({embeds:reviewEmbeds,components:[reviewControls,answerControls],allowedMentions:{parse:[]}});
     if(applicant) {
       const message='Your SolaceCore **'+clean(app.application_type||'staff',80)+'** application status has changed to **'+statusLabel+'**.'+(interviewChannel?' Your private interview room is ready in <#'+interviewChannel.id+'>.':'')+(nextStatus==='APPROVED'&&staffRole?' Your staff role has been assigned.':'')+(nextStatus==='DECLINED'?' If you previously received an application role, it has been removed.':'');
       await applicant.send(message).catch(()=>{});
