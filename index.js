@@ -76,6 +76,7 @@ const commands = [
   new SlashCommandBuilder().setName('bracket-manual-match').setDescription('Add or seed a match manually').addStringOption(o=>o.setName('bracket_id').setDescription('Bracket UUID').setRequired(true)).addIntegerOption(o=>o.setName('round').setDescription('Round number').setMinValue(1).setMaxValue(16).setRequired(true)).addIntegerOption(o=>o.setName('match_number').setDescription('Match number in the round').setMinValue(1).setMaxValue(1024).setRequired(true)).addUserOption(o=>o.setName('participant_a').setDescription('First participant').setRequired(false)).addUserOption(o=>o.setName('participant_b').setDescription('Second participant').setRequired(false)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder().setName('event-unregister').setDescription('Cancel your registration and promote the next waitlisted player').addStringOption(o=>o.setName('event_id').setDescription('Event UUID').setRequired(true)),
   new SlashCommandBuilder().setName('staff-interview').setDescription('Schedule a staff interview').addUserOption(o=>o.setName('member').setDescription('Candidate').setRequired(true)).addStringOption(o=>o.setName('scheduled_at').setDescription('ISO date/time with timezone').setRequired(true)).addChannelOption(o=>o.setName('channel').setDescription('Interview channel').addChannelTypes(ChannelType.GuildText).setRequired(false)).addStringOption(o=>o.setName('notes').setDescription('Private notes').setRequired(false)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+  new SlashCommandBuilder().setName('loa').setDescription('Request a staff leave of absence').addStringOption(o=>o.setName('starts_at').setDescription('Leave start date and time (ISO format with timezone)').setRequired(true)).addStringOption(o=>o.setName('reason').setDescription('Reason for your leave request').setRequired(true)).addStringOption(o=>o.setName('ends_at').setDescription('Optional return date and time (ISO format with timezone)').setRequired(false)),
   new SlashCommandBuilder().setName('staff-leave').setDescription('Submit a staff leave request').addStringOption(o=>o.setName('starts_at').setDescription('ISO date/time').setRequired(true)).addStringOption(o=>o.setName('reason').setDescription('Reason').setRequired(true)).addStringOption(o=>o.setName('ends_at').setDescription('ISO date/time').setRequired(false)),
   new SlashCommandBuilder().setName('staff-leave-review').setDescription('Approve or decline a staff leave request').addStringOption(o=>o.setName('request_id').setDescription('Request UUID').setRequired(true)).addStringOption(o=>o.setName('decision').setDescription('Decision').setRequired(true).addChoices({name:'Approve',value:'APPROVED'},{name:'Decline',value:'DECLINED'})).addStringOption(o=>o.setName('note').setDescription('Review note').setRequired(false)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder().setName('staff-action').setDescription('Record a staff action and optionally update a role').addUserOption(o=>o.setName('member').setDescription('Staff member').setRequired(true)).addStringOption(o=>o.setName('action').setDescription('Action').setRequired(true).addChoices({name:'Promotion',value:'PROMOTION'},{name:'Strike',value:'STRIKE'},{name:'Leave started',value:'LEAVE_START'},{name:'Leave ended',value:'LEAVE_END'})).addStringOption(o=>o.setName('details').setDescription('Reason or notes').setRequired(true)).addRoleOption(o=>o.setName('role').setDescription('Role to add/remove').setRequired(false)).setDefaultMemberPermissions(PermissionFlagsBits.ManageRoles),
@@ -743,6 +744,7 @@ async function canManageTicket(i) {
 }
 
 const STAFF_APPLICATION_REVIEWER_ROLE_IDS = ['1576974656840138863','1576974669351755837','1576974673068036126','1576974675400200333'];
+const STAFF_LOA_ROLE_IDS = ['1587750613263847445','1576974656840138863','1576974669351755837','1576974673068036126','1576974675400200333','1576974678776352848','1576974687240585347','1576974695645847573','1576974691841609750','1576974689572757654','1576974699185971231','1576974702285693029','1576974713715163196','1587524164938629211','1587776567449362512','1588221823055823080','1588221824490147983','1588221826046103723','1588221827996713071','1588221829951135846'];
 
 const STAFF_APPLICATION_QUESTIONS = [
   {key:'availability',label:'Availability',title:'Availability',prompt:'When are you generally available to help? Give approximate days/times and your timezone. No need to share a detailed school or work timetable.',placeholder:'For example: evenings, weekends • IST',max:350},
@@ -1953,7 +1955,11 @@ Your application is private and only the designated application reviewers can ac
       if(recordError) logError('interview audit',recordError);
       return i.reply({content:'Interview scheduled for '+target.tag+' at <t:'+Math.floor(scheduledAt.getTime()/1000)+':F>. ID: '+data.id,ephemeral:true});
     }
-    if(cmd==='staff-leave') {
+    if(cmd==='staff-leave'||cmd==='loa') {
+      const loaSettings=await getSettings(i.guildId);
+      const configuredLoaRoles=[...STAFF_LOA_ROLE_IDS,...Object.values(loaSettings.roles||{}).filter(Boolean)];
+      const isStaff=Boolean(i.member?.roles?.cache?.some(role=>configuredLoaRoles.includes(role.id)))||i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)||i.memberPermissions?.has(PermissionFlagsBits.Administrator);
+      if(!isStaff) return i.reply({content:'The staff leave system is available to current SolaceCore staff only.',ephemeral:true});
       const starts=new Date(i.options.getString('starts_at')), endsRaw=i.options.getString('ends_at'), ends=endsRaw?new Date(endsRaw):null, reason=clean(i.options.getString('reason'),500);
       if(!Number.isFinite(starts.getTime())||starts.getTime()<Date.now()-60000||(ends&&(!Number.isFinite(ends.getTime())||ends<=starts))) return i.reply({content:'Provide valid leave dates; the end must be after the start.',ephemeral:true});
       const {data,error}=await supabase.from('discord_staff_leave_requests').insert({guild_id:i.guildId,discord_user_id:i.user.id,starts_at:starts.toISOString(),ends_at:ends?.toISOString()||null,reason}).select('id').single();
@@ -2260,6 +2266,46 @@ async function ensurePartnerApplicationPanel() {
 }
 
 
+async function ensureStaffLOAPanel() {
+  const channelId='1587773239508344902';
+  const marker='solacecore-staff-loa-panel-v1';
+  const guild=await client.guilds.fetch(guildId);
+  await guild.roles.fetch();
+  const channel=await guild.channels.fetch(channelId).catch(()=>null);
+  if(!channel||channel.type!==ChannelType.GuildText||channel.guildId!==guildId) throw new Error('Staff LOA panel channel '+channelId+' is missing or is not a text channel in this server.');
+  const settings=await getSettings(guildId);
+  const roleIds=[...new Set([...STAFF_LOA_ROLE_IDS,...Object.values(settings.roles||{}).filter(Boolean)])];
+  const staffRoles=(await Promise.all(roleIds.map(id=>guild.roles.fetch(id).catch(()=>null)))).filter(Boolean);
+  if(!staffRoles.length) throw new Error('No eligible staff roles were found; LOA channel permissions were not changed.');
+  const overwrites=[
+    {id:guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},
+    ...staffRoles.map(role=>({id:role.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.UseApplicationCommands],deny:[PermissionFlagsBits.SendMessages]})),
+    {id:client.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.EmbedLinks,PermissionFlagsBits.ManageMessages,PermissionFlagsBits.ManageChannels]}
+  ];
+  await channel.permissionOverwrites.set(overwrites,'Restrict staff LOA panel to staff roles and the bot');
+  const panel=embed('✦ SOLACECORE • STAFF LEAVE OF ABSENCE',
+    '**Need time away from your staff duties?** Submit a leave request using the slash command below. Your request is sent privately for management review.\n\n'+
+    '**HOW TO REQUEST LEAVE**\n'+
+    '1. Run /loa in this channel.\n'+
+    '2. Enter when your leave starts.\n'+
+    '3. Add an optional return date and a short reason.\n'+
+    '4. Submit and wait for a management decision.\n\n'+
+    '**IMPORTANT**\n'+
+    '• Use dates with a timezone (ISO format).\n'+
+    '• Do not share sensitive personal details in your reason.\n'+
+    '• Submitting a request does not mean it has been approved.\n'+
+    '• Management will notify you of the decision privately.\n\n'+
+    '**COMMAND**\n/loa starts_at:... reason:... ends_at:...',
+    0x263b57).setFooter({text:'SolaceCore Staff Operations • '+marker});
+  const recent=await channel.messages.fetch({limit:100});
+  const matches=[...recent.values()].filter(m=>m.author.id===client.user.id&&m.embeds.some(e=>e.footer?.text?.includes(marker)));
+  const existing=matches.shift();
+  const message=existing?await existing.edit({embeds:[panel],components:[],allowedMentions:{parse:[]}}):await channel.send({embeds:[panel],components:[],allowedMentions:{parse:[]}});
+  if(!message.pinned) await message.pin('Pin the SolaceCore staff leave instructions');
+  for(const duplicate of matches) await duplicate.delete().catch(()=>{});
+  console.log('[SolaceCore Discord] Staff LOA panel pinned in '+channel.name+' ('+channelId+'); '+staffRoles.length+' staff roles can view and use /loa; chat is read-only.');
+}
+
 async function ensureStaffApplicationPanel() {
   const channelId='1587777697864491008';
   const marker='solacecore-staff-application-panel-v7';
@@ -2346,6 +2392,7 @@ client.once('clientReady',async()=>{
   await ensureTicketPanel().catch(e=>logError('ticket panel setup',e));
   await ensureStaffPanelCategory().catch(e=>logError('staff panel category setup',e));
   await ensureStaffApplicationPanel().catch(e=>logError('staff application panel auto-sync',e));
+  await ensureStaffLOAPanel().catch(e=>logError('staff LOA panel setup',e));
   await repairLegacyStaffApplicationQueue().catch(e=>logError('legacy staff application recovery',e));
   await syncLeaderboardPost().catch(e=>logError('leaderboard sync',e));
   await syncMinecraftRanksPost().catch(e=>logError('Minecraft ranks post',e));
