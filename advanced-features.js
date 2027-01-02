@@ -32,6 +32,7 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
     new SlashCommandBuilder().setName('community-welcome').setDescription('Configure welcome and farewell messages').addChannelOption(o=>o.setName('channel').setDescription('Welcome/farewell channel').addChannelTypes(ChannelType.GuildText).setRequired(true)).addStringOption(o=>o.setName('welcome').setDescription('Welcome message; use {user}, {server}, {count}').setMaxLength(800).setRequired(true)).addStringOption(o=>o.setName('farewell').setDescription('Farewell message; use {user}, {server}, {count}').setMaxLength(800).setRequired(true)),
     new SlashCommandBuilder().setName('partner-apply').setDescription('Apply to become an official SolaceCore partner').addStringOption(o=>o.setName('server_name').setDescription('Your Discord server name').setMaxLength(80).setRequired(true)).addStringOption(o=>o.setName('invite').setDescription('Permanent Discord invite link').setMaxLength(200).setRequired(true)).addStringOption(o=>o.setName('description').setDescription('Tell us about your community').setMaxLength(500).setRequired(true)),
     new SlashCommandBuilder().setName('partner-panel').setDescription('Post the public partner application panel').addChannelOption(o=>o.setName('channel').setDescription('Channel to post the panel in').addChannelTypes(ChannelType.GuildText).setRequired(true)),
+    new SlashCommandBuilder().setName('autopartner').setDescription('Set up the complete automatic partner programme').addChannelOption(o=>o.setName('panel_channel').setDescription('Public application channel').addChannelTypes(ChannelType.GuildText).setRequired(false)).addChannelOption(o=>o.setName('review_channel').setDescription('Private staff review queue').addChannelTypes(ChannelType.GuildText).setRequired(false)).addChannelOption(o=>o.setName('feature_channel').setDescription('Accepted partner announcements').addChannelTypes(ChannelType.GuildText).setRequired(false)),
     new SlashCommandBuilder().setName('partner-review').setDescription('Approve or reject a partner application').addStringOption(o=>o.setName('application_id').setDescription('Application ID').setRequired(true)).addBooleanOption(o=>o.setName('approve').setDescription('Approve this application').setRequired(true)).addStringOption(o=>o.setName('note').setDescription('Optional review note').setMaxLength(300).setRequired(false)),
     new SlashCommandBuilder().setName('partner-channel').setDescription('Set the channel for automatic partner announcements').addChannelOption(o=>o.setName('channel').setDescription('Partner announcement channel').addChannelTypes(ChannelType.GuildText).setRequired(true)),
     new SlashCommandBuilder().setName('partner-review-channel').setDescription('Set the private staff channel for partner applications').addChannelOption(o=>o.setName('channel').setDescription('Staff review channel').addChannelTypes(ChannelType.GuildText).setRequired(true)),
@@ -84,7 +85,9 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
         // Keep one persistent public partner application panel in the configured channel.
         try {
           // Applications live in the dedicated partner panel; accepted features use partnerChannelId.
-          const partnerPanelChannelId='1587778115990458440';
+          const {data:partnerSettings,error:partnerSettingsError}=await supabase.from('discord_guild_settings').select('settings').eq('guild_id',guildId).maybeSingle();
+          if(partnerSettingsError)throw partnerSettingsError;
+          const partnerPanelChannelId=partnerSettings?.settings?.partnerPanelChannelId||'1587778115990458440';
           const channel=await client.channels.fetch(partnerPanelChannelId).catch(()=>null);
           if(!channel||!channel.isTextBased()) throw new Error('Configured public partner panel channel is missing or is not a text channel.');
           const panel=card('SolaceCore Partner Programme',`**Grow together. Build stronger communities.**
@@ -310,6 +313,35 @@ Want your Discord community to become an official SolaceCore partner? Submit an 
         const {error:saveError}=await supabase.from('discord_guild_settings').upsert({guild_id:guildId,settings,updated_by:i.user.id,updated_at:new Date().toISOString()},{onConflict:'guild_id'});
         if(saveError)throw saveError;
         return i.reply({content:'Welcome and farewell messages saved for '+channel+'. Use {user}, {server}, and {count} in either message.',ephemeral:true});
+      }
+      if(i.commandName==='autopartner'){
+        if(!await staff(i,supabase,guildId))return i.reply({content:'Staff permission is required to configure AutoPartner.',ephemeral:true});
+        await i.deferReply({ephemeral:true});
+        const panelChannel=i.options.getChannel('panel_channel')||await client.channels.fetch('1587778115990458440').catch(()=>null);
+        const reviewChannel=i.options.getChannel('review_channel')||await client.channels.fetch('1587775023307817011').catch(()=>null);
+        const featureChannel=i.options.getChannel('feature_channel')||await client.channels.fetch('1577664856625127434').catch(()=>null);
+        for(const [label,channel] of [['public application',panelChannel],['private review',reviewChannel],['partner features',featureChannel]]){
+          if(!channel?.isTextBased()||channel.guildId!==guildId)return i.editReply('AutoPartner setup stopped: '+label+' must be a text channel in this server.');
+          const perms=channel.permissionsFor(client.user);
+          if(!perms?.has(PermissionFlagsBits.ViewChannel)||!perms?.has(PermissionFlagsBits.SendMessages)||!perms?.has(PermissionFlagsBits.EmbedLinks))return i.editReply('I need View Channel, Send Messages and Embed Links in '+channel+'.');
+        }
+        const {data:row,error:readError}=await supabase.from('discord_guild_settings').select('settings').eq('guild_id',guildId).maybeSingle();
+        if(readError)throw readError;
+        const settings={...(row?.settings||{}),partnerPanelChannelId:panelChannel.id,partnerReviewChannelId:reviewChannel.id,partnerChannelId:featureChannel.id};
+        const {error:saveError}=await supabase.from('discord_guild_settings').upsert({guild_id:guildId,settings,updated_by:i.user.id,updated_at:new Date().toISOString()},{onConflict:'guild_id'});
+        if(saveError)throw saveError;
+        const marker='solacecore-partner-panel-v1';
+        const panel=card('🤝  SOLACECORE PARTNER NETWORK','**Grow together. Reach further.**\n\nBring your community into the SolaceCore partner network. Share a permanent invite and tell us what makes your community worth discovering.\n\n**HOW IT WORKS**\n01 · Submit the short application.\n02 · Our team reviews it privately.\n03 · Approved communities are featured automatically.\n\n**WHAT WE LOOK FOR**\nActive, welcoming communities • Genuine collaboration • A safe environment • Mutual benefit\n\nApplications are staff-reviewed. Duplicate or inactive listings may be declined.');
+        panel.addFields({name:'APPLICATIONS',value:'Private submission · Staff-reviewed',inline:true},{name:'FEATURES',value:'Automatic after approval',inline:true},{name:'REVIEW CYCLE',value:'Every 90 days',inline:true});
+        panel.setFooter({text:'SolaceCore • One Community. One Experience. • '+marker});
+        const controls=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sc_partner_apply_info').setLabel('Apply to become a partner').setEmoji('🤝').setStyle(ButtonStyle.Primary));
+        const recent=await panelChannel.messages.fetch({limit:100});
+        const matches=[...recent.values()].filter(m=>m.author.id===client.user.id&&(m.embeds.some(e=>e.footer?.text?.includes(marker))||m.components.some(r=>r.components.some(b=>b.customId==='sc_partner_apply_info'))));
+        const existing=matches.shift();
+        if(existing)await existing.edit({embeds:[panel],components:[controls],allowedMentions:{parse:[]}});
+        else await panelChannel.send({embeds:[panel],components:[controls],allowedMentions:{parse:[]}});
+        for(const duplicate of matches)await duplicate.delete().catch(()=>{});
+        return i.editReply({embeds:[card('✨ AutoPartner is configured','**Public applications:** '+panelChannel+'\n**Private staff reviews:** '+reviewChannel+'\n**Automatic partner features:** '+featureChannel+'\n\nThe panel is live. Staff can accept or reject applications in the review queue. Accepted partners are announced automatically and enter the 90-day review cycle.',0x67d5ff)]});
       }
       if(i.commandName==='partner-panel'){
         if(!await staff(i,supabase,guildId))return i.reply({content:'Staff permission is required.',ephemeral:true});
