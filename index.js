@@ -756,7 +756,8 @@ async function canManageTicket(i) {
 }
 
 const STAFF_APPLICATION_REVIEWER_ROLE_IDS = ['1576974656840138863','1576974669351755837','1576974673068036126','1576974675400200333'];
-const STAFF_LOA_ROLE_IDS = ['1587750613263847445','1576974656840138863','1576974669351755837','1576974673068036126','1576974675400200333','1576974678776352848','1576974687240585347','1576974695645847573','1576974691841609750','1576974689572757654','1576974699185971231','1576974702285693029','1576974713715163196','1587524164938629211','1587776567449362512','1588221823055823080','1588221824490147983','1588221826046103723','1588221827996713071','1588221829951135846'];
+const STAFF_LOA_ROLE_IDS = ['1587750613263847445','1576974656840138863','1576974669351755837','1576974673068036126','1576974675400200333','1576974678776352848','1576974687240585347','1576974695645847573','1576974691841609750','1576974689572757654','1576974699185971231','1576974702285693029','1576974713715163196','1587524164938629211','1587776567449362512','1588221823055823080','1588221824490147983','1588221826046103723','1588221827996713071','1588221829951135846','1576974641329868941'];
+const STAFF_LOA_EXEMPT_ROLE_IDS = ['1576974650695491716'];
 
 const STAFF_APPLICATION_QUESTIONS = [
   {key:'availability',label:'Availability',title:'Availability',prompt:'When are you generally available to help? Give approximate days/times and your timezone. No need to share a detailed school or work timetable.',placeholder:'For example: evenings, weekends • IST',max:350},
@@ -871,7 +872,8 @@ async function handleLOAInteraction(i) {
   if(i.isButton()&&i.customId==='sc_loa_request') {
     const settings=await getSettings(i.guildId);
     const allowed=[...STAFF_LOA_ROLE_IDS,...Object.values(settings.roles||{}).filter(Boolean)];
-    if(!i.member?.roles?.cache?.some(r=>allowed.includes(r.id))&&!i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) return i.reply({content:'Only current SolaceCore staff can request leave.',ephemeral:true});
+    if(i.member?.roles?.cache?.some(r=>STAFF_LOA_EXEMPT_ROLE_IDS.includes(r.id))) return i.reply({content:'Co-Owners are exempt from the staff LOA requirement.',ephemeral:true});
+    if(!i.member?.roles?.cache?.some(r=>allowed.includes(r.id))&&!i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) return i.reply({content:'Only current SolaceCore staff and the Owner can request leave.',ephemeral:true});
     const {data:active,error}=await supabase.from('discord_staff_leave_requests').select('id,status').eq('guild_id',i.guildId).eq('discord_user_id',i.user.id).eq('status','PENDING').limit(1);
     if(error) throw error;
     if(active?.length) return i.reply({content:'You already have a pending leave request: '+active[0].id+'. Check My requests for details.',ephemeral:true});
@@ -2668,7 +2670,7 @@ async function ensureStaffLOAPanel() {
   const review=await guild.channels.fetch('1588228595640176670').catch(()=>null);
   if(!review||review.type!==ChannelType.GuildText) throw new Error('Private LOA review channel 1588228595640176670 is missing or is not a text channel.');
   const settings=await getSettings(guildId);
-  const roleIds=[...new Set(STAFF_LOA_ROLE_IDS)];
+  const roleIds=[...new Set(STAFF_LOA_ROLE_IDS.filter(id=>!STAFF_LOA_EXEMPT_ROLE_IDS.includes(id)))];
   const staffRoles=(await Promise.all(roleIds.map(id=>guild.roles.fetch(id).catch(()=>null)))).filter(Boolean);
   if(!staffRoles.length) throw new Error('No eligible staff roles were found; LOA channel permissions were not changed.');
   const staffOverwrites=[
@@ -2676,7 +2678,7 @@ async function ensureStaffLOAPanel() {
     ...staffRoles.map(role=>({id:role.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.UseApplicationCommands],deny:[PermissionFlagsBits.SendMessages]})),
     {id:client.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.EmbedLinks,PermissionFlagsBits.ManageMessages,PermissionFlagsBits.ManageChannels]}
   ];
-  await channel.permissionOverwrites.set(staffOverwrites,'Restrict staff LOA portal to staff roles and the bot');
+  await channel.permissionOverwrites.set(staffOverwrites,'Restrict staff LOA portal to eligible staff and Owner; Co-Owners are exempt');
   const reviewRoleIds=[...new Set([...STAFF_APPLICATION_REVIEWER_ROLE_IDS,'1587750613263847445','1587776567449362512'])];
   const reviewRoles=(await Promise.all(reviewRoleIds.map(id=>guild.roles.fetch(id).catch(()=>null)))).filter(Boolean);
   const reviewOverwrites=[
