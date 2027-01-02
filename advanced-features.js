@@ -39,6 +39,7 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
     new SlashCommandBuilder().setName('partner-list').setDescription('View approved SolaceCore partners'),
     new SlashCommandBuilder().setName('partner-pause').setDescription('Pause or reactivate an approved partner').addStringOption(o=>o.setName('partner_id').setDescription('Partner ID').setRequired(true)).addBooleanOption(o=>o.setName('paused').setDescription('Pause this partner').setRequired(true)),
     new SlashCommandBuilder().setName('partner-stats').setDescription('View partner programme statistics'),
+    new SlashCommandBuilder().setName('partner-add').setDescription('Add an official partner directly').addStringOption(o=>o.setName('server_name').setDescription('Partner server name').setMaxLength(80).setRequired(true)).addStringOption(o=>o.setName('invite').setDescription('Discord invite URL').setMaxLength(200).setRequired(true)).addStringOption(o=>o.setName('description').setDescription('Partner advert description').setMaxLength(900).setRequired(true)),
     new SlashCommandBuilder().setName('partner-edit').setDescription('Edit an approved partner listing').addStringOption(o=>o.setName('partner_id').setDescription('Partner ID').setRequired(true)).addStringOption(o=>o.setName('server_name').setDescription('Updated server name').setMaxLength(80).setRequired(false)).addStringOption(o=>o.setName('invite').setDescription('Updated Discord invite').setMaxLength(200).setRequired(false)).addStringOption(o=>o.setName('description').setDescription('Updated advert description').setMaxLength(900).setRequired(false)),
     new SlashCommandBuilder().setName('partner-remove').setDescription('Remove a partner listing and its adverts').addStringOption(o=>o.setName('partner_id').setDescription('Partner ID').setRequired(true)).addBooleanOption(o=>o.setName('confirm').setDescription('Confirm permanent removal').setRequired(true)),
     new SlashCommandBuilder().setName('partner-report').setDescription('Report a partner invite that may be broken').addStringOption(o=>o.setName('partner_id').setDescription('Partner ID').setRequired(true)).addStringOption(o=>o.setName('reason').setDescription('What is wrong with the invite?').setMaxLength(300).setRequired(true)),
@@ -513,8 +514,8 @@ Listings are reviewed every 90 days. Approval is not automatic.`);
         return i.reply({content:'Partner application '+status.toLowerCase()+(approve?'; announcement published and partnership set to renew/review in 90 days.':'.'),ephemeral:true});
       }
       if(i.commandName==='partner-list'){
-        const {data:rows,error}=await supabase.from('discord_partners').select('id,server_name,invite_url,description,expires_at').eq('guild_id',guildId).eq('status','APPROVED').order('server_name').limit(50);if(error)throw error;
-        const body=(rows||[]).map(p=>'**'+safe(p.server_name,80)+'** — '+safe(p.description,180)+'\n'+p.invite_url+(p.expires_at?' · Review <t:'+Math.floor(new Date(p.expires_at).getTime()/1000)+':R>':'')).join('\n\n')||'No approved partners yet.';
+        const {data:rows,error}=await supabase.from('discord_partners').select('id,server_name,invite_url,description,expires_at,ad_post_count,last_advertised_at,invite_status').eq('guild_id',guildId).eq('status','APPROVED').order('server_name').limit(50);if(error)throw error;
+        const body=(rows||[]).map(p=>'**'+safe(p.server_name,80)+'** · ID: '+p.id+'\n'+safe(p.description,160)+'\n'+p.invite_url+'\n**Spotlights:** '+(p.ad_post_count||0)+' · **Invite:** '+(p.invite_status||'ACTIVE')+(p.last_advertised_at?' · **Last featured:** <t:'+Math.floor(new Date(p.last_advertised_at).getTime()/1000)+':R>':' · Not featured yet')+(p.expires_at?'\n**Review:** <t:'+Math.floor(new Date(p.expires_at).getTime()/1000)+':R>':'')).join('\n\n')||'No approved partners yet.';
         return i.reply({embeds:[card('🤝 SolaceCore Partner Directory',body)],ephemeral:true});
       }
       if(i.commandName==='partner-pause'){
@@ -525,6 +526,23 @@ Listings are reviewed every 90 days. Approval is not automatic.`);
         const channel=p.announcement_channel_id?await client.channels.fetch(p.announcement_channel_id).catch(()=>null):null;
         if(channel?.isTextBased()&&p.announcement_message_id){const msg=await channel.messages.fetch(p.announcement_message_id).catch(()=>null);if(msg&&paused)await msg.edit({embeds:[card('⏸️ Partner paused: '+safe(p.server_name,80),'This partnership announcement is currently paused.')],components:[]});}
         return i.reply({content:'Partner '+(paused?'paused.':'reactivated. Note: reactivation does not republish the announcement.') ,ephemeral:true});
+      }
+      if(i.commandName==='partner-add'){
+        if(!await staff(i,supabase,guildId))return i.reply({content:'Staff permission is required.',ephemeral:true});
+        const name=safe(i.options.getString('server_name'),80),rawInvite=safe(i.options.getString('invite'),200),description=safe(i.options.getString('description'),900);
+        let u;try{u=new URL(rawInvite);}catch{return i.reply({content:'That invite URL is invalid.',ephemeral:true});}
+        const host=u.hostname.toLowerCase().replace(/^www\\./,''),parts=u.pathname.split('/').filter(Boolean);
+        const code=host==='discord.gg'&&parts.length===1?parts[0]:(['discord.com','discordapp.com'].includes(host)&&parts.length===2&&parts[0]==='invite'?parts[1]:'');
+        if(!['https:','http:'].includes(u.protocol)||!/^[A-Za-z0-9-]{2,64}$/.test(code))return i.reply({content:'Use a valid Discord invite URL.',ephemeral:true});
+        const {data:duplicate,error:duplicateError}=await supabase.from('discord_partners').select('id').eq('guild_id',guildId).eq('invite_code',code).in('status',['PENDING','APPROVED','PAUSED']).maybeSingle();
+        if(duplicateError)throw duplicateError;if(duplicate)return i.reply({content:'That invite is already submitted or listed.',ephemeral:true});
+        const now=new Date().toISOString();
+        const {data:p,error}=await supabase.from('discord_partners').insert({guild_id:guildId,applicant_user_id:i.user.id,server_name:name,invite_url:'https://discord.gg/'+code,invite_code:code,description,status:'APPROVED',reviewed_by:i.user.id,review_note:'Added directly by staff.',reviewed_at:now,expires_at:new Date(Date.now()+90*86400000).toISOString(),ad_next_at:now,invite_status:'ACTIVE'}).select('id').single();
+        if(error)throw error;
+        const {data:row,error:readError}=await supabase.from('discord_guild_settings').select('settings').eq('guild_id',guildId).maybeSingle();if(readError)throw readError;
+        const settings={...(row?.settings||{}),partnerAuto:{...(row?.settings?.partnerAuto||{}),enabled:row?.settings?.partnerAuto?.enabled??true,nextRunAt:now}};
+        const {error:saveError}=await supabase.from('discord_guild_settings').upsert({guild_id:guildId,settings,updated_by:i.user.id,updated_at:now},{onConflict:'guild_id'});if(saveError)throw saveError;
+        return i.reply({content:'Added **'+name+'** as an approved partner. Its first automatic spotlight is queued. Partner ID: '+p.id,ephemeral:true});
       }
       if(i.commandName==='partner-edit'){
         if(!await staff(i,supabase,guildId))return i.reply({content:'Staff permission is required.',ephemeral:true});
@@ -580,9 +598,17 @@ Listings are reviewed every 90 days. Approval is not automatic.`);
       }
       if(i.commandName==='partner-stats'){
         if(!await staff(i,supabase,guildId))return i.reply({content:'Staff permission is required.',ephemeral:true});
-        const {data:rows,error}=await supabase.from('discord_partners').select('status').eq('guild_id',guildId);if(error)throw error;
-        const count=s=>(rows||[]).filter(x=>x.status===s).length;
-        return i.reply({ephemeral:true,embeds:[card('🤝 Partner programme overview','**Pending:** '+count('PENDING')+'\n**Approved:** '+count('APPROVED')+'\n**Paused:** '+count('PAUSED')+'\n**Rejected:** '+count('REJECTED')+'\n**Expired:** '+count('EXPIRED'))]});
+        const [{data:rows,error},{data:deliveries,error:deliveryError},{data:cfg,error:cfgError}]=await Promise.all([
+          supabase.from('discord_partners').select('status,invite_status,ad_post_count').eq('guild_id',guildId),
+          supabase.from('discord_partner_ad_deliveries').select('status').eq('guild_id',guildId).order('created_at',{ascending:false}).limit(500),
+          supabase.from('discord_guild_settings').select('settings').eq('guild_id',guildId).maybeSingle()
+        ]);
+        if(error)throw error;if(deliveryError)throw deliveryError;if(cfgError)throw cfgError;
+        const count=status=>(rows||[]).filter(x=>x.status===status).length,auto=cfg?.settings?.partnerAuto||{enabled:true,intervalHours:12};
+        const posted=(deliveries||[]).filter(x=>x.status==='POSTED').length,failed=(deliveries||[]).filter(x=>x.status==='FAILED').length;
+        const totalAds=(rows||[]).reduce((n,x)=>n+(x.ad_post_count||0),0);
+        const desc='**Pending applications:** '+count('PENDING')+'\n**Approved:** '+count('APPROVED')+'\n**Paused:** '+count('PAUSED')+'\n**Broken-invite reports:** '+(rows||[]).filter(x=>x.invite_status==='REPORTED_BROKEN').length+'\n**Rejected:** '+count('REJECTED')+'\n**Expired:** '+count('EXPIRED')+'\n**Removed:** '+count('REMOVED')+'\n\n**Auto rotation:** '+(auto.enabled?'Enabled':'Paused')+'\n**Spotlight interval:** '+(auto.intervalHours||12)+' hours\n**Total adverts published:** '+totalAds+'\n**Delivery log:** '+posted+' posted · '+failed+' failed';
+        return i.reply({ephemeral:true,embeds:[card('🤝 Partner programme • Operations',desc)]});
       }
       if(i.commandName==='poll-create'){
         const question=safe(i.options.getString('question'),200),a=safe(i.options.getString('option_one'),80),b=safe(i.options.getString('option_two'),80),hours=i.options.getInteger('hours')||24;
