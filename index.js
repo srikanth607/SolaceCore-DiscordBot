@@ -895,7 +895,7 @@ async function handleLOAInteraction(i) {
   }
   if(i.isButton()&&i.customId==='sc_loa_policy') {
     return i.reply({embeds:[embed('Staff leave • Guidelines',
-      '**How to request leave**\\n1. Click **Request leave**.\\n2. Enter your start date.\\n3. Enter your required return date.\\n4. Add a short reason and submit.\\n5. Wait for the private approval or decline DM.\\n\\n**While on leave**\\nYour staff access is paused automatically when approved leave begins. You can still use this portal to check your request.\\n\\n**If plans change**\\nWithdraw a request while it is pending. If it is already approved, contact management to change or end your leave early.\\n\\n**Date format**\\nUse `DD/MM/YYYY` for both dates. Dates use India Standard Time; no time or timezone is needed.\\n\\n**Privacy**\\nKeep your reason brief. Internal reviewer notes remain private.'',0x263b57)],ephemeral:true});
+      '**How to request leave**\n1. Click **Request leave**.\n2. Enter your start date.\n3. Enter your required return date.\n4. Add a short reason and submit.\n5. Wait for the private approval or decline DM.\n\n**While on leave**\nYour staff access is paused automatically when approved leave begins. You can still use this portal to check your request.\n\n**If plans change**\nWithdraw a request while it is pending. If it is already approved, contact management to change or end your leave early.\n\n**Date format**\nUse `DD/MM/YYYY` for both dates. Dates use India Standard Time; no time or timezone is needed.\n\n**Privacy**\nKeep your reason brief. Internal reviewer notes remain private.',0x263b57)],ephemeral:true});
   }
   if(i.isButton()&&i.customId.startsWith('sc_loa_withdraw_')) {
     const id=i.customId.slice('sc_loa_withdraw_'.length);
@@ -2795,7 +2795,7 @@ async function ensureStaffLOAPanel() {
     'Open **My requests** to see pending, approved, declined or withdrawn requests. You can withdraw a request while it is still pending.\n\n'+
     '**③ WAIT FOR CONFIRMATION**\n'+
     'Management reviews requests in a private queue. You will receive a DM when a decision is made. A request is not approved until you receive confirmation.\n\n'+
-    '**DATE FORMAT**\\n'+
+    '**DATE FORMAT**\n'+
     'Enter both dates as `DD/MM/YYYY` (example: `02/01/2027`). No time or timezone needed. Dates use India Standard Time. The return date is mandatory.\\n\\n'+
     '**PRIVACY**\n'+
     'Keep the reason brief. Do not include passwords, login codes or sensitive personal details.',
