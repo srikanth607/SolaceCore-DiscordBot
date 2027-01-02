@@ -2,6 +2,15 @@ import { SlashCommandBuilder, PermissionFlagsBits, ChannelType, EmbedBuilder } f
 
 const ANNOUNCEMENT_CHANNEL_ID = '1576974849010565300';
 const OWNER_ROLE_IDS = ['1576974641329868941', '1576974650695491716'];
+// Staff keep emergency communication access while ordinary members are restricted.
+const STAFF_BYPASS_ROLE_IDS = [
+  '1587750613263847445','1576974656840138863','1576974669351755837','1576974673068036126',
+  '1576974675400200333','1576974678776352848','1576974687240585347','1576974695645847573',
+  '1576974691841609750','1576974689572757654','1576974699185971231','1576974702285693029',
+  '1576974713715163196','1587524164938629211','1587776567449362512','1588221823055823080',
+  '1588221824490147983','1588221826046103723','1588221827996713071','1588221829951135846',
+  ...OWNER_ROLE_IDS
+];
 const RESTRICTED = [
   'SendMessages',
   'AddReactions',
@@ -72,13 +81,17 @@ async function applyLockdown(i, getSettings, saveSettings, logError) {
   }
 
   const everyoneId = i.guild.roles.everyone.id;
+  const settingsStaffRoles = Object.values(settings.roles || {}).filter(Boolean).map(String);
+  const staffRoleIds = [...new Set([...STAFF_BYPASS_ROLE_IDS, ...settingsStaffRoles])]
+    .filter(id => id !== '1588756062830596117' && i.guild.roles.cache.has(id));
+  const overwriteTargets = [everyoneId, ...staffRoleIds];
   const snapshots = [];
   for (const channel of targets.values()) {
-    const overwrite = channel.permissionOverwrites.cache.get(everyoneId);
-    snapshots.push({
-      channelId: channel.id,
-      permissions: RESTRICTED.map(permission => [permission, permissionState(overwrite, permission)])
+    const overwrites = overwriteTargets.map(id => {
+      const overwrite = channel.permissionOverwrites.cache.get(id);
+      return { id, permissions: RESTRICTED.map(permission => [permission, permissionState(overwrite, permission)]) };
     });
+    snapshots.push({ channelId: channel.id, overwrites });
   }
 
   settings.emergencyLockdown = {
@@ -94,9 +107,13 @@ async function applyLockdown(i, getSettings, saveSettings, logError) {
   const changed = [];
   try {
     for (const channel of targets.values()) {
-      const overwrite = {};
-      for (const permission of RESTRICTED) overwrite[permission] = false;
-      await channel.permissionOverwrites.edit(everyoneId, overwrite, 'SolaceCore emergency lockdown activated by ' + i.user.tag);
+      const denyMembers = Object.fromEntries(RESTRICTED.map(permission => [permission, false]));
+      await channel.permissionOverwrites.edit(everyoneId, denyMembers, 'SolaceCore emergency lockdown activated by ' + i.user.tag);
+      // Explicit role allows ensure staff can still coordinate even where @everyone is denied.
+      for (const roleId of staffRoleIds) {
+        const allowStaff = Object.fromEntries(RESTRICTED.map(permission => [permission, true]));
+        await channel.permissionOverwrites.edit(roleId, allowStaff, 'Preserve staff emergency communications during lockdown');
+      }
       changed.push(channel);
     }
     settings.emergencyLockdown.status = 'ACTIVE';
@@ -107,9 +124,11 @@ async function applyLockdown(i, getSettings, saveSettings, logError) {
     for (const snapshot of snapshots) {
       const channel = await i.guild.channels.fetch(snapshot.channelId).catch(() => null);
       if (!channel) continue;
-      const restore = {};
-      for (const [permission, value] of snapshot.permissions) restore[permission] = value;
-      await channel.permissionOverwrites.edit(everyoneId, restore, 'Rollback incomplete SolaceCore lockdown').catch(e => logError('rollback lockdown permissions', e));
+      const entries = snapshot.overwrites || [{ id: everyoneId, permissions: snapshot.permissions || [] }];
+      for (const entry of entries) {
+        const restore = Object.fromEntries((entry.permissions || []).map(([permission, value]) => [permission, value]));
+        await channel.permissionOverwrites.edit(entry.id, restore, 'Rollback incomplete SolaceCore lockdown').catch(e => logError('rollback lockdown permissions', e));
+      }
     }
     delete settings.emergencyLockdown;
     await saveSettings(settings, i.user.id, i.guildId).catch(e => logError('save lockdown rollback', e));
@@ -151,15 +170,18 @@ async function restoreLockdown(i, getSettings, saveSettings, logError) {
   for (const snapshot of state.snapshots) {
     const channel = await i.guild.channels.fetch(snapshot.channelId).catch(() => null);
     if (!channel) { failed++; continue; }
-    const permissions = {};
-    for (const [permission, value] of snapshot.permissions || []) permissions[permission] = value;
-    try {
-      await channel.permissionOverwrites.edit(i.guild.roles.everyone.id, permissions, 'SolaceCore emergency lockdown ended by ' + i.user.tag);
-      restored++;
-    } catch (error) {
-      failed++;
-      logError('restore lockdown channel ' + snapshot.channelId, error);
+    const entries = snapshot.overwrites || [{ id: i.guild.roles.everyone.id, permissions: snapshot.permissions || [] }];
+    let channelOk = true;
+    for (const entry of entries) {
+      const permissions = Object.fromEntries((entry.permissions || []).map(([permission, value]) => [permission, value]));
+      try {
+        await channel.permissionOverwrites.edit(entry.id, permissions, 'SolaceCore emergency lockdown ended by ' + i.user.tag);
+      } catch (error) {
+        channelOk = false;
+        logError('restore lockdown overwrite ' + snapshot.channelId + '/' + entry.id, error);
+      }
     }
+    if (channelOk) restored++; else failed++;
   }
 
   if (failed === 0) {
