@@ -2795,8 +2795,8 @@ async function ensureStaffLOAPanel() {
     'Open **My requests** to see pending, approved, declined or withdrawn requests. You can withdraw a request while it is still pending.\n\n'+
     '**③ WAIT FOR CONFIRMATION**\n'+
     'Management reviews requests in a private queue. You will receive a DM when a decision is made. A request is not approved until you receive confirmation.\n\n'+
-    '**EASY DATE FORMAT**\n'+
-    'Enter dates as `DD/MM/YYYY` (example: `02/01/2027`). No time or timezone needed. Dates are handled in India Standard Time. Leave the return date blank if you are unsure.\n\n'+
+    '**DATE FORMAT**\\n'+
+    'Enter both dates as `DD/MM/YYYY` (example: `02/01/2027`). No time or timezone needed. Dates use India Standard Time. The return date is mandatory.\\n\\n'+
     '**PRIVACY**\n'+
     'Keep the reason brief. Do not include passwords, login codes or sensitive personal details.',
     0x263b57).setFooter({text:'SolaceCore Staff Operations • '+marker+' • Staff-only portal'});
