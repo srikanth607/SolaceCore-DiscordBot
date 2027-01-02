@@ -59,7 +59,7 @@ export function installStaffActivity(client,supabase,guildId,logError=()=>{}) {
       .setDescription(description).addFields(
         {name:'📌 CHECK-IN',value:'Confirm once per week. Your timestamp is saved privately.',inline:true},
         {name:'📊 TRACKING',value:'Attendance confirmation only. No message-count scoring.',inline:true},
-        {name:'🛡️ EXEMPTIONS',value:'Owners and Co-Owners are included.',inline:true}
+        {name:'👑 INCLUDED IN CHECK-IN',value:'Owners and Co-Owners are included in weekly Staff Activity.',inline:true}
       ).setFooter({text:MARKER+' • SolaceCore Staff Operations'}).setTimestamp();
     const rows=[
       new ActionRowBuilder().addComponents(button('confirm','Confirm Active','✅',ButtonStyle.Success),button('status','My Check-in','👤'),button('overview','Team Overview','📊'),button('checked','Checked In','☑️'),button('pending','Pending Staff','⏳')),
