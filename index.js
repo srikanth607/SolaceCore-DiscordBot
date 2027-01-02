@@ -80,7 +80,7 @@ const commands = [
   new SlashCommandBuilder().setName('bracket-manual-match').setDescription('Add or seed a match manually').addStringOption(o=>o.setName('bracket_id').setDescription('Bracket UUID').setRequired(true)).addIntegerOption(o=>o.setName('round').setDescription('Round number').setMinValue(1).setMaxValue(16).setRequired(true)).addIntegerOption(o=>o.setName('match_number').setDescription('Match number in the round').setMinValue(1).setMaxValue(1024).setRequired(true)).addUserOption(o=>o.setName('participant_a').setDescription('First participant').setRequired(false)).addUserOption(o=>o.setName('participant_b').setDescription('Second participant').setRequired(false)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder().setName('event-unregister').setDescription('Cancel your registration and promote the next waitlisted player').addStringOption(o=>o.setName('event_id').setDescription('Event UUID').setRequired(true)),
   new SlashCommandBuilder().setName('staff-interview').setDescription('Schedule a staff interview').addUserOption(o=>o.setName('member').setDescription('Candidate').setRequired(true)).addStringOption(o=>o.setName('scheduled_at').setDescription('ISO date/time with timezone').setRequired(true)).addChannelOption(o=>o.setName('channel').setDescription('Interview channel').addChannelTypes(ChannelType.GuildText).setRequired(false)).addStringOption(o=>o.setName('notes').setDescription('Private notes').setRequired(false)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
-  new SlashCommandBuilder().setName('loa').setDescription('Request staff leave using simple dates').addStringOption(o=>o.setName('starts_at').setDescription('Start date (DD/MM/YYYY)').setRequired(true)).addStringOption(o=>o.setName('reason').setDescription('Short reason for your leave').setRequired(true)).addStringOption(o=>o.setName('ends_at').setDescription('Return date (DD/MM/YYYY, optional)').setRequired(false)),
+  new SlashCommandBuilder().setName('loa').setDescription('Request staff leave with required start and return dates').addStringOption(o=>o.setName('starts_at').setDescription('Start date (DD/MM/YYYY)').setRequired(true)).addStringOption(o=>o.setName('ends_at').setDescription('Required return date (DD/MM/YYYY)').setRequired(true)).addStringOption(o=>o.setName('reason').setDescription('Short reason for your leave').setRequired(true)),
 
   new SlashCommandBuilder().setName('staff-leave-review').setDescription('Approve or decline a staff leave request').addStringOption(o=>o.setName('request_id').setDescription('Request UUID').setRequired(true)).addStringOption(o=>o.setName('decision').setDescription('Decision').setRequired(true).addChoices({name:'Approve',value:'APPROVED'},{name:'Decline',value:'DECLINED'})).addStringOption(o=>o.setName('note').setDescription('Review note').setRequired(false)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder().setName('staff-action').setDescription('Record a staff action and optionally update a role').addUserOption(o=>o.setName('member').setDescription('Staff member').setRequired(true)).addStringOption(o=>o.setName('action').setDescription('Action').setRequired(true).addChoices({name:'Promotion',value:'PROMOTION'},{name:'Strike',value:'STRIKE'},{name:'Leave started',value:'LEAVE_START'},{name:'Leave ended',value:'LEAVE_END'})).addStringOption(o=>o.setName('details').setDescription('Reason or notes').setRequired(true)).addRoleOption(o=>o.setName('role').setDescription('Role to add/remove').setRequired(false)).setDefaultMemberPermissions(PermissionFlagsBits.ManageRoles),
@@ -756,6 +756,7 @@ async function canManageTicket(i) {
 }
 
 const STAFF_APPLICATION_REVIEWER_ROLE_IDS = ['1576974656840138863','1576974669351755837','1576974673068036126','1576974675400200333'];
+const STAFF_ON_LEAVE_ROLE_ID = '1588756062830596117';
 const STAFF_LOA_ROLE_IDS = ['1587750613263847445','1576974656840138863','1576974669351755837','1576974673068036126','1576974675400200333','1576974678776352848','1576974687240585347','1576974695645847573','1576974691841609750','1576974689572757654','1576974699185971231','1576974702285693029','1576974713715163196','1587524164938629211','1587776567449362512','1588221823055823080','1588221824490147983','1588221826046103723','1588221827996713071','1588221829951135846','1576974641329868941','1576974650695491716'];
 
 const STAFF_APPLICATION_QUESTIONS = [
@@ -870,7 +871,7 @@ function staffApplicationReviewEmbeds(app,answers,applicationType='Discord Staff
 async function handleLOAInteraction(i) {
   if(i.isButton()&&i.customId==='sc_loa_request') {
     const settings=await getSettings(i.guildId);
-    const allowed=[...STAFF_LOA_ROLE_IDS,...Object.values(settings.roles||{}).filter(Boolean)];
+    const allowed=[...STAFF_LOA_ROLE_IDS,...Object.values(settings.roles||{}).filter(Boolean),STAFF_ON_LEAVE_ROLE_ID];
     if(!i.member?.roles?.cache?.some(r=>allowed.includes(r.id))&&!i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) return i.reply({content:'Only current SolaceCore staff, Owner and Co-Owners can request leave.',ephemeral:true});
     const {data:active,error}=await supabase.from('discord_staff_leave_requests').select('id,status').eq('guild_id',i.guildId).eq('discord_user_id',i.user.id).eq('status','PENDING').limit(1);
     if(error) throw error;
@@ -878,7 +879,7 @@ async function handleLOAInteraction(i) {
     const modal=new ModalBuilder().setCustomId('sc_loa_request_modal').setTitle('Submit a staff leave request');
     modal.addComponents(
       new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('starts_at').setLabel('When does your leave start? (DD/MM/YYYY)').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(10).setPlaceholder('02/01/2027')),
-      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('ends_at').setLabel('Expected return date (optional)').setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(10).setPlaceholder('05/01/2027')),
+      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('ends_at').setLabel('Return date (DD/MM/YYYY) — required').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(10).setPlaceholder('05/01/2027')),
       new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('reason').setLabel('Reason (avoid sensitive personal details)').setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(700))
     );
     return i.showModal(modal);
@@ -887,7 +888,7 @@ async function handleLOAInteraction(i) {
     const {data,error}=await supabase.from('discord_staff_leave_requests').select('id,starts_at,ends_at,reason,status,created_at,reviewed_at').eq('guild_id',i.guildId).eq('discord_user_id',i.user.id).order('created_at',{ascending:false}).limit(8);
     if(error) throw error;
     if(!data?.length) return i.reply({content:'You have no leave requests yet. Use Request leave to submit one.',ephemeral:true});
-    const body=data.map((r,n)=>'**'+(n+1)+'. '+r.status+'**\\nStart: '+formatLOADate(r.starts_at)+'\\nExpected return: '+(r.ends_at?formatLOADate(r.ends_at,'end'):'Not specified')+'\\nReason: '+clean(r.reason,180)+(r.reviewed_at?'\\nReviewed: <t:'+Math.floor(new Date(r.reviewed_at).getTime()/1000)+':R>':'')).join('\\n\\n');
+    const body=data.map((r,n)=>'**'+(n+1)+'. '+r.status+'**\\nStart: '+formatLOADate(r.starts_at)+'\\nReturn date: '+formatLOADate(r.ends_at,'end')+'\\nReason: '+clean(r.reason,180)+(r.reviewed_at?'\\nReviewed: <t:'+Math.floor(new Date(r.reviewed_at).getTime()/1000)+':R>':'')).join('\\n\\n');
     const pending=data.find(r=>r.status==='PENDING');
     const components=pending?[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sc_loa_withdraw_'+pending.id).setLabel('Withdraw pending request').setStyle(ButtonStyle.Danger))]:[];
     return i.reply({embeds:[embed('Your staff leave requests',body,0x263b57)],components,ephemeral:true});
@@ -908,13 +909,13 @@ async function handleLOAInteraction(i) {
     await i.deferReply({ephemeral:true});
     const starts=parseLOADate(i.fields.getTextInputValue('starts_at').trim(),'start');
     const endsRaw=i.fields.getTextInputValue('ends_at').trim();
-    const ends=endsRaw?parseLOADate(endsRaw,'end'):null;
+    const ends=parseLOADate(endsRaw,'end');
     const reason=clean(i.fields.getTextInputValue('reason'),700);
-    if(!starts||!Number.isFinite(starts.getTime())||starts.getTime()<Date.now()-60000||(endsRaw&&(!ends||!Number.isFinite(ends.getTime())||ends<=starts))) return i.editReply({content:'Please enter dates as DD/MM/YYYY (for example, 02/01/2027). The return date must be the same day or later than the start date.'});
+    if(!starts||!Number.isFinite(starts.getTime())||starts.getTime()<Date.now()-60000||!ends||!Number.isFinite(ends.getTime())||ends<=starts) return i.editReply({content:'Enter both dates as DD/MM/YYYY. The return date is required and must be after the start date.'});
     const {data:active,error:activeError}=await supabase.from('discord_staff_leave_requests').select('id').eq('guild_id',i.guildId).eq('discord_user_id',i.user.id).eq('status','PENDING').limit(1);
     if(activeError) throw activeError;
     if(active?.length) return i.editReply({content:'You already have a pending request: '+active[0].id+'.'});
-    const {data,error}=await supabase.from('discord_staff_leave_requests').insert({guild_id:i.guildId,discord_user_id:i.user.id,starts_at:starts.toISOString(),ends_at:ends?.toISOString()||null,reason}).select('id,guild_id,discord_user_id,starts_at,ends_at,reason,status,created_at').single();
+    const {data,error}=await supabase.from('discord_staff_leave_requests').insert({guild_id:i.guildId,discord_user_id:i.user.id,starts_at:starts.toISOString(),ends_at:ends.toISOString(),reason}).select('id,guild_id,discord_user_id,starts_at,ends_at,reason,status,created_at').single();
     if(error) throw error;
     try {
       await sendLOAReviewCard(data);
@@ -953,6 +954,7 @@ async function handleLOAInteraction(i) {
     await supabase.from('discord_staff_records').insert({guild_id:i.guildId,discord_user_id:row.discord_user_id,action:'LEAVE_'+status,details:{request_id:id},actor_id:i.user.id});
     const user=await client.users.fetch(row.discord_user_id).catch(()=>null);
     if(user) await user.send('Your SolaceCore staff leave request ('+id+') was '+status.toLowerCase()+'. Reviewed by '+i.user.tag+'.').catch(()=>{});
+    if(status==='APPROVED') await processLOAAccess().catch(e=>logError('apply approved LOA access',e));
     const revised=EmbedBuilder.from(i.message.embeds[0]).setTitle('🗓️ Staff leave request • '+status).setDescription((i.message.embeds[0].description||'')+'\n\n**Decision:** '+status+' by <@'+i.user.id+'>');
     await i.message.edit({embeds:[revised],components:[],allowedMentions:{parse:[]}});
     return i.reply({content:'Leave request '+status.toLowerCase()+'. Applicant notification attempted and audit record saved.',ephemeral:true});
@@ -2160,9 +2162,9 @@ Your application is private and only the designated application reviewers can ac
       const configuredLoaRoles=[...STAFF_LOA_ROLE_IDS,...Object.values(loaSettings.roles||{}).filter(Boolean)];
       const isStaff=Boolean(i.member?.roles?.cache?.some(role=>configuredLoaRoles.includes(role.id)))||i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)||i.memberPermissions?.has(PermissionFlagsBits.Administrator);
       if(!isStaff) return i.reply({content:'The staff leave system is available to current SolaceCore staff only.',ephemeral:true});
-      const starts=parseLOADate(i.options.getString('starts_at'),'start'), endsRaw=i.options.getString('ends_at'), ends=endsRaw?parseLOADate(endsRaw,'end'):null, reason=clean(i.options.getString('reason'),500);
-      if(!starts||!Number.isFinite(starts.getTime())||starts.getTime()<Date.now()-60000||(endsRaw&&(!ends||!Number.isFinite(ends.getTime())||ends<=starts))) return i.reply({content:'Use DD/MM/YYYY for both dates (for example, 02/01/2027). The return date must be the same day or later than the start date.',ephemeral:true});
-      const {data,error}=await supabase.from('discord_staff_leave_requests').insert({guild_id:i.guildId,discord_user_id:i.user.id,starts_at:starts.toISOString(),ends_at:ends?.toISOString()||null,reason}).select('id,guild_id,discord_user_id,starts_at,ends_at,reason,status,created_at').single();
+      const starts=parseLOADate(i.options.getString('starts_at'),'start'), ends=parseLOADate(i.options.getString('ends_at'),'end'), reason=clean(i.options.getString('reason'),500);
+      if(!starts||!Number.isFinite(starts.getTime())||starts.getTime()<Date.now()-60000||!ends||!Number.isFinite(ends.getTime())||ends<=starts) return i.reply({content:'Enter both dates as DD/MM/YYYY. The return date is required and must be after the start date.',ephemeral:true});
+      const {data,error}=await supabase.from('discord_staff_leave_requests').insert({guild_id:i.guildId,discord_user_id:i.user.id,starts_at:starts.toISOString(),ends_at:ends.toISOString(),reason}).select('id,guild_id,discord_user_id,starts_at,ends_at,reason,status,created_at').single();
       if(error) throw error;
       try { await sendLOAReviewCard(data); } catch(reviewError) { logError('LOA review card delivery',reviewError); }
       await supabase.from('discord_staff_records').insert({guild_id:i.guildId,discord_user_id:i.user.id,action:'LEAVE_SUBMITTED',details:{request_id:data.id,starts_at:data.starts_at,ends_at:data.ends_at},actor_id:i.user.id});
@@ -2175,6 +2177,7 @@ Your application is private and only the designated application reviewers can ac
       if(!data) return i.reply({content:'Leave request not found or already reviewed.',ephemeral:true});
       const {error:recordError}=await supabase.from('discord_staff_records').insert({guild_id:i.guildId,discord_user_id:data.discord_user_id,action:'LEAVE_'+decision,details:{request_id:id,note},actor_id:i.user.id});
       if(recordError) logError('leave review record',recordError);
+      if(decision==='APPROVED') await processLOAAccess().catch(e=>logError('apply slash-approved LOA access',e));
       const user=await client.users.fetch(data.discord_user_id).catch(()=>null);
       if(user) await user.send('Your SolaceCore leave request was '+decision.toLowerCase()+'.').catch(()=>{});
       return i.reply({content:'Leave request '+decision.toLowerCase()+'.',ephemeral:true});
@@ -2632,6 +2635,83 @@ function isLOAReviewer(i,settings={}) {
   return Boolean(i.member?.roles?.cache?.some(role=>ids.includes(role.id)))||Boolean(i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)||i.memberPermissions?.has(PermissionFlagsBits.Administrator));
 }
 
+
+async function ensureLOAAccessRole() {
+  const guild=await client.guilds.fetch(guildId);
+  await guild.roles.fetch();
+  await guild.channels.fetch();
+  let role=await guild.roles.fetch(STAFF_ON_LEAVE_ROLE_ID).catch(()=>null);
+  if(!role) role=guild.roles.cache.find(r=>r.name==='✦ ON LEAVE')||await guild.roles.create({name:'✦ ON LEAVE',permissions:[],hoist:false,mentionable:false,reason:'Dedicated temporary staff leave access role'});
+  const staffCategoryIds=new Set(['1576974839317667940','1587774018662961224','1588256793656823859']);
+  for(const channel of guild.channels.cache.values()) {
+    if(channel.type===ChannelType.GuildCategory&&staffCategoryIds.has(channel.id)) {
+      await channel.permissionOverwrites.edit(role.id,{ViewChannel:false},{reason:'On Leave role cannot view staff-only categories'});
+    } else if(channel.parentId&&staffCategoryIds.has(channel.parentId)) {
+      if(channel.id==='1587773239508344902') await channel.permissionOverwrites.edit(role.id,{ViewChannel:true,ReadMessageHistory:true,SendMessages:false},{reason:'Keep the LOA self-service portal available'});
+      else await channel.permissionOverwrites.edit(role.id,{ViewChannel:false},{reason:'On Leave role cannot view staff-only channels'});
+    }
+  }
+  const review=await guild.channels.fetch('1588228595640176670').catch(()=>null);
+  if(review) await review.permissionOverwrites.edit(role.id,{ViewChannel:false},{reason:'On Leave role cannot view private LOA review queue'});
+  return role;
+}
+
+async function applyLOAAccess(row) {
+  const guild=await client.guilds.fetch(row.guild_id||guildId);
+  const member=await guild.members.fetch(row.discord_user_id).catch(()=>null);
+  if(!member) return false;
+  if(member.permissions.has(PermissionFlagsBits.Administrator)||member.roles.cache.has('1576974641329868941')||member.roles.cache.has('1576974650695491716')) {
+    await supabase.from('discord_staff_records').insert({guild_id:guild.id,discord_user_id:member.id,action:'LEAVE_ACCESS_ADMIN_BYPASS',details:{request_id:row.id,reason:'Administrator permissions cannot be restricted by a Discord role'},actor_id:client.user.id});
+    return false;
+  }
+  const role=await ensureLOAAccessRole();
+  const removedRoleIds=STAFF_LOA_ROLE_IDS.filter(id=>!['1576974641329868941','1576974650695491716'].includes(id)&&member.roles.cache.has(id));
+  if(!removedRoleIds.length&&!member.roles.cache.has(role.id)) return false;
+  await member.roles.add(role,'Approved staff leave: suspend staff access');
+  if(removedRoleIds.length) await member.roles.remove(removedRoleIds,'Approved staff leave: temporarily remove staff access roles');
+  const {error}=await supabase.from('discord_staff_records').insert({guild_id:guild.id,discord_user_id:member.id,action:'LEAVE_ACCESS_SUSPENDED',details:{request_id:row.id,removed_role_ids:removedRoleIds,on_leave_role_id:role.id},actor_id:client.user.id});
+  if(error) {
+    if(removedRoleIds.length) await member.roles.add(removedRoleIds,'Rollback failed LOA access record');
+    await member.roles.remove(role,'Rollback failed LOA access record');
+    throw error;
+  }
+  return true;
+}
+
+async function restoreLOAAccess(row) {
+  const guild=await client.guilds.fetch(row.guild_id||guildId);
+  const member=await guild.members.fetch(row.discord_user_id).catch(()=>null);
+  if(!member) return false;
+  const {data:records,error}=await supabase.from('discord_staff_records').select('details').eq('guild_id',guild.id).eq('discord_user_id',member.id).eq('action','LEAVE_ACCESS_SUSPENDED').contains('details',{request_id:row.id}).order('created_at',{ascending:false}).limit(1);
+  if(error) throw error;
+  const saved=records?.[0]?.details;
+  if(!saved) return false;
+  const {data:restored,error:restoreError}=await supabase.from('discord_staff_records').select('id').eq('guild_id',guild.id).eq('discord_user_id',member.id).eq('action','LEAVE_ACCESS_RESTORED').contains('details',{request_id:row.id}).limit(1);
+  if(restoreError) throw restoreError;
+  if(restored?.length) return false;
+  const role=await ensureLOAAccessRole();
+  await member.roles.remove(role,'Staff leave period ended: restore staff access');
+  const roleIds=(saved.removed_role_ids||[]).filter(id=>guild.roles.cache.has(id));
+  if(roleIds.length) await member.roles.add(roleIds,'Staff leave period ended: restore previous staff roles');
+  const {error:logErrorResult}=await supabase.from('discord_staff_records').insert({guild_id:guild.id,discord_user_id:member.id,action:'LEAVE_ACCESS_RESTORED',details:{request_id:row.id,restored_role_ids:roleIds},actor_id:client.user.id});
+  if(logErrorResult) throw logErrorResult;
+  return true;
+}
+
+async function processLOAAccess() {
+  const {data:rows,error}=await supabase.from('discord_staff_leave_requests').select('id,guild_id,discord_user_id,starts_at,ends_at,status').eq('guild_id',guildId).eq('status','APPROVED').not('ends_at','is',null).limit(1000);
+  if(error) throw error;
+  const now=Date.now();
+  for(const row of rows||[]) {
+    const start=new Date(row.starts_at).getTime(), end=new Date(row.ends_at).getTime();
+    if(!Number.isFinite(start)||!Number.isFinite(end)) continue;
+    const {data:suspended,error:checkError}=await supabase.from('discord_staff_records').select('id').eq('guild_id',guildId).eq('discord_user_id',row.discord_user_id).eq('action','LEAVE_ACCESS_SUSPENDED').contains('details',{request_id:row.id}).limit(1);
+    if(checkError) throw checkError;
+    if(now>=start&&now<=end&&!suspended?.length) await applyLOAAccess(row);
+    if(now>end&&suspended?.length) await restoreLOAAccess(row);
+  }
+}
+
 function parseLOADate(value, boundary='start') {
   const raw=String(value||'').trim();
   const dayFirst=raw.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
@@ -2660,7 +2740,7 @@ function loaReviewCard(row) {
     '**Applicant:** <@'+row.discord_user_id+'>\n'+
     '**Request ID:** '+row.id+'\n'+
     '**Starts:** '+formatLOADate(row.starts_at)+'\n'+
-    '**Expected return:** '+(row.ends_at?formatLOADate(row.ends_at,'end'):'Not specified')+'\n'+
+    '**Return date:** '+formatLOADate(row.ends_at,'end')+'\n'+
     '**Reason:** '+clean(row.reason,700)+'\n\n'+
     'Use the private reviewer controls below. Decisions are logged and sent to the applicant.',
     0x263b57);
@@ -2689,7 +2769,7 @@ async function ensureStaffLOAPanel() {
   const review=await guild.channels.fetch('1588228595640176670').catch(()=>null);
   if(!review||review.type!==ChannelType.GuildText) throw new Error('Private LOA review channel 1588228595640176670 is missing or is not a text channel.');
   const settings=await getSettings(guildId);
-  const roleIds=[...new Set(STAFF_LOA_ROLE_IDS)];
+  const roleIds=[...new Set([...STAFF_LOA_ROLE_IDS,STAFF_ON_LEAVE_ROLE_ID])];
   const staffRoles=(await Promise.all(roleIds.map(id=>guild.roles.fetch(id).catch(()=>null)))).filter(Boolean);
   if(!staffRoles.length) throw new Error('No eligible staff roles were found; LOA channel permissions were not changed.');
   const staffOverwrites=[
@@ -2833,7 +2913,10 @@ client.once('clientReady',async()=>{
   await ensureTicketPanel().catch(e=>logError('ticket panel setup',e));
   await ensureStaffPanelCategory().catch(e=>logError('staff panel category setup',e));
   await ensureStaffApplicationPanel().catch(e=>logError('staff application panel auto-sync',e));
+  await ensureLOAAccessRole().catch(e=>logError('LOA access role setup',e));
   await ensureStaffLOAPanel().catch(e=>logError('staff LOA panel setup',e));
+  await processLOAAccess().catch(e=>logError('LOA access sync',e));
+  setInterval(()=>processLOAAccess().catch(e=>logError('LOA access sync',e)),60000);
   await repairLegacyStaffApplicationQueue().catch(e=>logError('legacy staff application recovery',e));
   await syncLeaderboardPost().catch(e=>logError('leaderboard sync',e));
   await syncMinecraftRanksPost().catch(e=>logError('Minecraft ranks post',e));
