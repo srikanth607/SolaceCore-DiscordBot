@@ -9,6 +9,7 @@ import { installDevelopmentHub } from './staff-operations.js';
 import { installStaffQuotas } from './staff-quotas.js';
 import { installStaffTicketPanel } from './staff-tickets.js';
 import { installStaffActivity } from './staff-activity.js';
+import { installLockdown, lockdownCommands } from './emergency-lockdown.js';
 
 const env = process.env;
 const supabaseSecret = env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY;
@@ -91,6 +92,8 @@ const commands = [
   new SlashCommandBuilder().setName('raid-protection').setDescription('Configure join-burst alerts and optional quarantine').addBooleanOption(o=>o.setName('enabled').setDescription('Enable protection').setRequired(false)).addIntegerOption(o=>o.setName('threshold').setDescription('Join threshold').setMinValue(3).setMaxValue(30).setRequired(false)).addIntegerOption(o=>o.setName('window_seconds').setDescription('Detection window').setMinValue(10).setMaxValue(120).setRequired(false)).addIntegerOption(o=>o.setName('min_account_days').setDescription('Quarantine accounts younger than this').setMinValue(0).setMaxValue(30).setRequired(false)).addRoleOption(o=>o.setName('quarantine_role').setDescription('Optional restricted role').setRequired(false)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder().setName('minecraft-leaderboard').setDescription('Show top Minecraft players').addStringOption(o=>o.setName('metric').setDescription('Metric').setRequired(true).addChoices({name:'Kills',value:'kills'},{name:'Playtime',value:'playtime_seconds'})).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder().setName('staff-record').setDescription('Record a staff workflow action').addUserOption(o=>o.setName('member').setDescription('Staff member').setRequired(true)).addStringOption(o=>o.setName('action').setDescription('Workflow action').setRequired(true).addChoices({name:'Promotion',value:'PROMOTION'},{name:'Strike',value:'STRIKE'},{name:'Leave started',value:'LEAVE_START'},{name:'Leave ended',value:'LEAVE_END'},{name:'Interview',value:'INTERVIEW'})).addStringOption(o=>o.setName('details').setDescription('Reason or notes').setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+,
+  ...lockdownCommands
 ].map(c=>{
   const normalizeRequiredOptions=options=>{
     if(!Array.isArray(options)) return;
@@ -2871,6 +2874,7 @@ installDevelopmentHub(client,supabase,guildId,logError);
 installStaffQuotas(client,supabase,guildId,env.DISCORD_BOT_TOKEN,logError);
 installStaffTicketPanel(client,supabase,guildId,logError);
 installStaffActivity(client,supabase,guildId,logError);
+installLockdown(client,getSettings,saveSettings,logError);
 
 client.once('clientReady',async()=>{
   console.log(`[SolaceCore Discord] Online as ${client.user.tag}`);
