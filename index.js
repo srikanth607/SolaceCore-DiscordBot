@@ -5,6 +5,7 @@ import {
 } from 'discord.js';
 import { createClient } from '@supabase/supabase-js';
 import { installAdvancedFeatures } from './advanced-features.js';
+import { installAutoPartner } from './autopartner.js';
 import { installDevelopmentHub } from './staff-operations.js';
 import { installStaffQuotas } from './staff-quotas.js';
 import { installStaffTicketPanel } from './staff-tickets.js';
@@ -2906,6 +2907,7 @@ async function syncBotHeartbeat() {
 }
 
 installAdvancedFeatures(client,supabase,guildId,env.DISCORD_BOT_TOKEN,logError);
+installAutoPartner(client,supabase,logError);
 installDevelopmentHub(client,supabase,guildId,logError);
 installStaffQuotas(client,supabase,guildId,env.DISCORD_BOT_TOKEN,logError);
 installStaffTicketPanel(client,supabase,guildId,logError);
