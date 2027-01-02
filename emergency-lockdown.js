@@ -82,8 +82,9 @@ async function applyLockdown(i, getSettings, saveSettings, logError) {
 
   const everyoneId = i.guild.roles.everyone.id;
   const settingsStaffRoles = Object.values(settings.roles || {}).filter(Boolean).map(String);
+  const NON_STAFF_ROLE_IDS = new Set(['1576974733042520155']); // Member role must never bypass lockdown.
   const staffRoleIds = [...new Set([...STAFF_BYPASS_ROLE_IDS, ...settingsStaffRoles])]
-    .filter(id => id !== '1588756062830596117' && i.guild.roles.cache.has(id));
+    .filter(id => !NON_STAFF_ROLE_IDS.has(id) && id !== '1588756062830596117' && i.guild.roles.cache.has(id));
   // Snapshot every existing overwrite, not just @everyone and staff.
   // Role/member-specific ALLOW overwrites can otherwise bypass an @everyone deny.
   const snapshots = [];
