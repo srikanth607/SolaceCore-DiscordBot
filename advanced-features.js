@@ -99,7 +99,7 @@ Approved partners enter the rotating SolaceCore partner spotlight.
 Genuine communities · Active invites · Respectful members · Mutual support
 
 Applications are reviewed by staff. Approval is not automatic. Partner listings are checked every 90 days.`);
-          panel.addFields({name:'PRIVATE APPLICATION',value:'Your details go to staff only.',inline:true},{name:'ROTATING SPOTLIGHT',value:'Approved partners take turns being featured.',inline:true},{name:'REVIEW CYCLE',value:'Every 90 days',inline:true});
+          panel.addFields({name:'PRIVATE APPLICATION',value:'Your details go to staff only.',inline:true},{name:'ROTATING SPOTLIGHT',value:'Approved partners take turns being featured on a 24-hour rotation.',inline:true},{name:'REVIEW CYCLE',value:'Every 90 days',inline:true});
           panel.setFooter({text:'SolaceCore • solacecore-partner-panel-v2'});
           const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sc_partner_apply_info').setLabel('Start Partner Application').setEmoji('🤝').setStyle(ButtonStyle.Primary));
           const recent=await channel.messages.fetch({limit:50});
@@ -202,7 +202,7 @@ Applications are reviewed by staff. Approval is not automatic. Partner listings 
     try{
       const {data:settingsRow,error:settingsError}=await supabase.from('discord_guild_settings').select('settings').eq('guild_id',guildId).maybeSingle();
       if(settingsError)throw settingsError;
-      const settings=settingsRow?.settings||{},auto=settings.partnerAuto||{enabled:true,intervalHours:12,nextRunAt:null,lastPartnerId:null};
+      const settings=settingsRow?.settings||{},auto=settings.partnerAuto||{enabled:true,intervalHours:24,nextRunAt:null,lastPartnerId:null};
       if(auto.enabled===false)return;
       const now=Date.now();if(auto.nextRunAt&&new Date(auto.nextRunAt).getTime()>now)return;
       const channelId=settings.partnerChannelId||'1577664856625127434';
@@ -225,7 +225,7 @@ Applications are reviewed by staff. Approval is not automatic. Partner listings 
       embed.setFooter({text:'SolaceCore • Partner Spotlight • One Community. One Experience.'});
       const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setLabel('Visit Partner Server').setEmoji('🔗').setStyle(ButtonStyle.Link).setURL(invite));
       const msg=await channel.send({embeds:[embed],components:[row],allowedMentions:{parse:[]}});
-      const postedAt=new Date().toISOString(),interval=Math.max(1,Math.min(168,Number(auto.intervalHours)||12));
+      const postedAt=new Date().toISOString(),interval=Math.max(1,Math.min(168,Number(auto.intervalHours)||24));
       const {error:deliveryError}=await supabase.from('discord_partner_ad_deliveries').insert({guild_id:guildId,partner_id:partner.id,channel_id:channel.id,message_id:msg.id,status:'POSTED'});if(deliveryError)throw deliveryError;
       const {error:updateError}=await supabase.from('discord_partners').update({ad_post_count:(partner.ad_post_count||0)+1,last_advertised_at:postedAt,ad_next_at:new Date(now+interval*3600000).toISOString(),updated_at:postedAt}).eq('id',partner.id).eq('status','APPROVED');if(updateError)throw updateError;
       const merged={...settings,partnerAuto:{...auto,lastPartnerId:partner.id,nextRunAt:new Date(now+interval*3600000).toISOString()}};
@@ -259,7 +259,7 @@ Applications are reviewed by staff. Approval is not automatic. Partner listings 
       const {data:updated,error:updateError}=await supabase.from('discord_partners').update({
         status,reviewed_by:i.user.id,review_note:'Reviewed using application buttons.',reviewed_at:now,
         expires_at:approve?new Date(Date.now()+90*86400000).toISOString():null,
-        ad_next_at:approve?new Date(Date.now()+12*3600000).toISOString():null,
+        ad_next_at:approve?new Date(Date.now()+24*3600000).toISOString():null,
         announcement_channel_id:approve?channel.id:null
       }).eq('id',id).eq('status','PENDING').select('*').maybeSingle();
       if(updateError)throw updateError;
@@ -477,7 +477,7 @@ Listings are reviewed every 90 days. Approval is not automatic.`);
         const channel=channelId?await client.channels.fetch(channelId).catch(()=>null):null;
         if(approve&&!channel?.isTextBased())return i.reply({content:'Set the partner announcement channel first with /partner-channel.',ephemeral:true});
         const status=approve?'APPROVED':'REJECTED',expires=approve?new Date(Date.now()+90*86400000).toISOString():null;
-        const {data:updated,error:updateError}=await supabase.from('discord_partners').update({status,reviewed_by:i.user.id,review_note:note,reviewed_at:new Date().toISOString(),expires_at:expires,ad_next_at:approve?new Date(Date.now()+12*3600000).toISOString():null,announcement_channel_id:approve?channel.id:null}).eq('id',id).eq('status','PENDING').select('*').maybeSingle();if(updateError)throw updateError;
+        const {data:updated,error:updateError}=await supabase.from('discord_partners').update({status,reviewed_by:i.user.id,review_note:note,reviewed_at:new Date().toISOString(),expires_at:expires,ad_next_at:approve?new Date(Date.now()+24*3600000).toISOString():null,announcement_channel_id:approve?channel.id:null}).eq('id',id).eq('status','PENDING').select('*').maybeSingle();if(updateError)throw updateError;
         if(!updated)return i.reply({content:'This application was already reviewed.',ephemeral:true});
         if(approve){
           const feature=card('🌟 Official SolaceCore Partner: '+safe(updated.server_name,80),'This community has been accepted as an official SolaceCore partner.');
@@ -595,7 +595,7 @@ Listings are reviewed every 90 days. Approval is not automatic.`);
           supabase.from('discord_guild_settings').select('settings').eq('guild_id',guildId).maybeSingle()
         ]);
         if(error)throw error;if(deliveryError)throw deliveryError;if(cfgError)throw cfgError;
-        const count=status=>(rows||[]).filter(x=>x.status===status).length,auto=cfg?.settings?.partnerAuto||{enabled:true,intervalHours:12};
+        const count=status=>(rows||[]).filter(x=>x.status===status).length,auto=cfg?.settings?.partnerAuto||{enabled:true,intervalHours:24};
         const posted=(deliveries||[]).filter(x=>x.status==='POSTED').length,failed=(deliveries||[]).filter(x=>x.status==='FAILED').length;
         const totalAds=(rows||[]).reduce((n,x)=>n+(x.ad_post_count||0),0);
         const desc='**Pending applications:** '+count('PENDING')+'\n**Approved:** '+count('APPROVED')+'\n**Paused:** '+count('PAUSED')+'\n**Broken-invite reports:** '+(rows||[]).filter(x=>x.invite_status==='REPORTED_BROKEN').length+'\n**Rejected:** '+count('REJECTED')+'\n**Expired:** '+count('EXPIRED')+'\n**Removed:** '+count('REMOVED')+'\n\n**Auto rotation:** '+(auto.enabled?'Enabled':'Paused')+'\n**Spotlight interval:** '+(auto.intervalHours||12)+' hours\n**Total adverts published:** '+totalAds+'\n**Delivery log:** '+posted+' posted · '+failed+' failed';
