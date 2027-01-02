@@ -1790,7 +1790,7 @@ Your completed application goes to the private staff review channel. Shortlisted
     }
     if(cmd==='link') {
       const code=String(i.options.getString('code')||'').trim();
-      if(!/^\\d{6}$/.test(code)) return i.reply({content:'Enter the six-digit code generated in Minecraft.',ephemeral:true});
+      if(!/^\d{6}$/.test(code)) return i.reply({content:'Enter the six-digit code generated in Minecraft.',ephemeral:true});
       await i.deferReply({ephemeral:true});
       const codeHash=crypto.createHash('sha256').update(code,'utf8').digest('hex');
       const {data,error}=await supabase.rpc('solace_link_discord_account',{
