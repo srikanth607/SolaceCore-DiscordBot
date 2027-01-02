@@ -4,8 +4,7 @@ const CHANNEL_ID = '1588274574032637982';
 const STAFF_ROLE_ID = '1587776567449362512';
 const LAUNCH_DATE = '2027-01-04';
 const REMINDER_HOUR_IST = 9;
-const STAFF_ROLE_IDS = new Set(['1587776567449362512','1576974653933752453','1576974656840138863','1576974678776352848','1576974687240585347','1576974695645847573','1587750613263847445','1588221823055823080','1576974641329868941']);
-const OWNER_ROLE_IDS = new Set(['1576974650695491716']);
+const STAFF_ROLE_IDS = new Set(['1587776567449362512','1576974653933752453','1576974656840138863','1576974678776352848','1576974687240585347','1576974695645847573','1587750613263847445','1588221823055823080','1576974641329868941','1576974650695491716']);
 const MARKER = 'solace-weekly-staff-checkin-v2';
 
 function istParts(date=new Date()) {
@@ -20,8 +19,7 @@ function weekStartIST(now=new Date()) {
 }
 function isLaunched() { return istParts().year+'-'+istParts().month+'-'+istParts().day >= LAUNCH_DATE; }
 function isEligible(member) {
-  return Boolean(member && member.roles.cache.some(r=>STAFF_ROLE_IDS.has(r.id)) &&
-    !member.roles.cache.some(r=>OWNER_ROLE_IDS.has(r.id)));
+  return Boolean(member && member.roles.cache.some(r=>STAFF_ROLE_IDS.has(r.id)));
 }
 function button(id,label,emoji,style=ButtonStyle.Secondary) {
   return new ButtonBuilder().setCustomId('staffactivity_'+id).setLabel(label).setEmoji(emoji).setStyle(style);
@@ -55,13 +53,13 @@ export function installStaffActivity(client,supabase,guildId,logError=()=>{}) {
       launched?(checked.size?members.filter(m=>checked.has(m.id)).map(m=>'• <@'+m.id+'>').join('\n'):'_No check-ins recorded yet._'):'_Check-ins are not open yet._',
       '',
       'Use the buttons for your own status, team overview, pending list, history and rules.',
-      '_Co-Owners are exempt. Owners and eligible staff confirm once per week._'
+      '_Owners, Co-Owners and eligible staff confirm once per week._'
     ].join('\n');
     const embed=new EmbedBuilder().setColor(0x263b57).setTitle('✦ SOLACECORE • STAFF ACTIVITY')
       .setDescription(description).addFields(
         {name:'📌 CHECK-IN',value:'Confirm once per week. Your timestamp is saved privately.',inline:true},
         {name:'📊 TRACKING',value:'Attendance confirmation only. No message-count scoring.',inline:true},
-        {name:'🛡️ EXEMPTIONS',value:'Co-Owners are excluded. Owners are included.',inline:true}
+        {name:'🛡️ EXEMPTIONS',value:'Owners and Co-Owners are included.',inline:true}
       ).setFooter({text:MARKER+' • SolaceCore Staff Operations'}).setTimestamp();
     const rows=[
       new ActionRowBuilder().addComponents(button('confirm','Confirm Active','✅',ButtonStyle.Success),button('status','My Check-in','👤'),button('overview','Team Overview','📊'),button('checked','Checked In','☑️'),button('pending','Pending Staff','⏳')),
@@ -83,7 +81,7 @@ export function installStaffActivity(client,supabase,guildId,logError=()=>{}) {
     if(data?.length) return;
     const channel=await client.channels.fetch(CHANNEL_ID).catch(()=>null);
     if(!channel?.isTextBased()) throw new Error('Staff activity reminder channel is unavailable.');
-    await channel.send({content:'<@&'+STAFF_ROLE_ID+'> ✦ **Weekly staff activity check-in is open!** Please use **Confirm Active** on the permanent Staff Activity Command Centre. Check in once this week. Owners and Co-Owners are exempt.',allowedMentions:{roles:[STAFF_ROLE_ID]}});
+    await channel.send({content:'<@&'+STAFF_ROLE_ID+'> <@&1576974641329868941> <@&1576974650695491716> ✦ **Weekly staff activity check-in is open!** Please use **Confirm Active** on the permanent Staff Activity Command Centre. Check in once this week. Owners and Co-Owners are included.',allowedMentions:{roles:[STAFF_ROLE_ID,'1576974641329868941','1576974650695491716']}});
     const {error:insertError}=await supabase.from('discord_staff_records').insert({
       guild_id:guildId,discord_user_id:client.user.id,actor_id:client.user.id,
       action:'STAFF_ATTENDANCE_REMINDER',details:{week_start:week,source:'weekly_staff_checkin_reminder'}
@@ -134,7 +132,7 @@ export function installStaffActivity(client,supabase,guildId,logError=()=>{}) {
         const history=(data||[]).map(x=>'• <t:'+Math.floor(new Date(x.created_at).getTime()/1000)+':d> — confirmed').join('\n');
         return privateReply(i,'🗓️ My Recent Check-ins',history||'No check-ins recorded in the last four weeks.');
       }
-      if(action==='rules') return privateReply(i,'📜 Activity Rules','• Confirm active once per week.\n• Check-ins begin Monday, 4 January 2027 (IST).\n• One confirmation per person per week.\n• Owners are included; Co-Owners are exempt.\n• This is a weekly attendance confirmation, not a message quota.\n• No automatic role changes or demotions.');
+      if(action==='rules') return privateReply(i,'📜 Activity Rules','• Confirm active once per week.\n• Check-ins begin Monday, 4 January 2027 (IST).\n• One confirmation per person per week.\n• Owners and Co-Owners are included.\n• This is a weekly attendance confirmation, not a message quota.\n• No automatic role changes or demotions.');
       if(action==='help') return privateReply(i,'❔ Staff Activity Help','Use **Confirm Active** once a week. **My Check-in** shows your current status; **My History** shows your recent confirmations. Team lists and overview are private to the staff member viewing them.');
       if(action==='refresh') {
         await refresh();
