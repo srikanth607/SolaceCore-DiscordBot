@@ -164,15 +164,37 @@ async function applyLockdown(i, getSettings, saveSettings, logError) {
     return i.editReply('Lockdown could not be fully applied. Permission changes were rolled back where possible. No announcement was sent; contact an Administrator.');
   }
 
-  const reason = settings.emergencyLockdown.reason;
   const content = '@everyone @here';
   const card = lockdownEmbed(
-    '🚨 SOLACECORE • SERVER LOCKDOWN',
-    '**The server is currently under emergency lockdown.**\n\n' +
-    '**Reason:** ' + reason.replace(/@/g, '@​') + '\n' +
-    '**Activated by:** <@' + i.user.id + '>\n' +
-    '**Status:** 🔒 Active\n\n' +
-    'Please remain calm and follow official staff instructions. Further updates will be posted here.',
+    '🚨・S O L A C E C O R E  |  E M E R G E N C Y  A L E R T',
+    '━━━━━━━━━━━━━━━━━━━━━━━━━━\\n\\n' +
+    '🔴 **EMERGENCY LOCKDOWN ACTIVATED**\\n\\n' +
+    '⚠️ **Attention, SolaceCore Community!**\\n\\n' +
+    'An emergency lockdown has officially been activated. Our security protocol is now in effect, and temporary restrictions have been applied to designated server categories.\\n\\n' +
+    '╭━━━━━━━━━━━━━━━━━━━━━━╮\\n' +
+    '┃ 🔐 **SECURITY STATUS**\\n' +
+    '┃\\n' +
+    '┃ 🔴・Lockdown: **ACTIVE**\\n' +
+    '┃ 🔒・Category Access: **RESTRICTED**\\n' +
+    '┃ 🛡️・Staff Access: **MAINTAINED**\\n' +
+    '┃ 📡・Updates: **MONITOR ANNOUNCEMENTS**\\n' +
+    '╰━━━━━━━━━━━━━━━━━━━━━━╯\\n\\n' +
+    '📌 **WHAT YOU NEED TO KNOW**\\n' +
+    '> 🔹 Certain channels and categories are temporarily inaccessible.\\n' +
+    '> 🔹 Authorised staff can continue coordinating during the lockdown.\\n' +
+    '> 🔹 Normal access will be restored once management lifts the restrictions.\\n\\n' +
+    '📢 **MEMBER INSTRUCTIONS**\\n' +
+    '・Please remain calm and patient.\\n' +
+    '・Do not spread unverified information.\\n' +
+    '・Follow official instructions from the staff team.\\n' +
+    '・Keep an eye on announcements for further updates.\\n\\n' +
+    '━━━━━━━━━━━━━━━━━━━━━━━━━━\\n\\n' +
+    '🛡️ **YOUR COMMUNITY. OUR PRIORITY.**\\n\\n' +
+    'We appreciate everyone\'s cooperation while our team handles the situation.\\n\\n' +
+    '**SOLACECORE MANAGEMENT**\\n' +
+    '🌐 *One Community. One Experience.*\\n\\n' +
+    '━━━━━━━━━━━━━━━━━━━━━━━━━━\\n' +
+    '🔴 EMERGENCY PROTOCOL • LOCKDOWN IN PROGRESS',
     0xd83c3e
   );
   try {
