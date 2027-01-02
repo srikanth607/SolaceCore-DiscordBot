@@ -2917,6 +2917,14 @@ client.once('clientReady',async()=>{
       options:(x.options||[]).map(o=>({name:o.name,description:o.description,type:o.type,required:!!o.required,min_value:o.min_value??null,max_value:o.max_value??null,min_length:o.min_length??null,max_length:o.max_length??null,choices:o.choices||[]} ))
     });
     const byName=new Map(current.map(x=>[x.name,x]));
+    for(const staleName of ['lockdown','unlockdown']) {
+      const stale=byName.get(staleName);
+      if(stale) {
+        await rest.delete(Routes.applicationGuildCommand(client.user.id,guildId,stale.id));
+        byName.delete(staleName);
+        console.log('[SolaceCore Discord] Removed legacy /'+staleName+' command; use the private Owner control panel.');
+      }
+    }
     let updated=0;
     const missing=[];
     for(const desired of commands) {
