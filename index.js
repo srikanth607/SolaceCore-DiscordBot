@@ -46,7 +46,7 @@ const commands = [
   new SlashCommandBuilder().setName('profile').setDescription('View a linked Minecraft player profile').addStringOption(o=>o.setName('player').setDescription('Minecraft username').setRequired(false)),
   new SlashCommandBuilder().setName('balance').setDescription('View a linked player wallet').addStringOption(o=>o.setName('player').setDescription('Minecraft username').setRequired(false)),
   new SlashCommandBuilder().setName('stats').setDescription('View Minecraft statistics').addStringOption(o=>o.setName('player').setDescription('Minecraft username').setRequired(false)),
-  new SlashCommandBuilder().setName('link').setDescription('Complete linking using a code generated in Minecraft').addStringOption(o=>o.setName('code').setDescription('Six-digit code from /website link in Minecraft').setRequired(true)),
+  new SlashCommandBuilder().setName('link').setDescription('Generate a private code to link your Minecraft account through the SolaceCore Portal'),
   new SlashCommandBuilder().setName('ticket').setDescription('Open a private support ticket').addStringOption(o=>o.setName('topic').setDescription('What do you need help with?').setRequired(true)),
   new SlashCommandBuilder().setName('suggest').setDescription('Submit a community suggestion').addStringOption(o=>o.setName('idea').setDescription('Your suggestion').setRequired(true)),
   new SlashCommandBuilder().setName('poll').setDescription('Create a community poll').addStringOption(o=>o.setName('question').setDescription('Poll question').setRequired(true)).addStringOption(o=>o.setName('option1').setDescription('First option').setRequired(true)).addStringOption(o=>o.setName('option2').setDescription('Second option').setRequired(true)),
@@ -1790,24 +1790,29 @@ Your completed application goes to the private staff review channel. Shortlisted
     }
     if(cmd==='link') {
       const code=String(i.options.getString('code')||'').trim();
-      if(!/^\d{6}$/.test(code)) return i.reply({content:'Enter the six-digit code generated in Minecraft.',ephemeral:true});
+     if(cmd==='link') {
       await i.deferReply({ephemeral:true});
+      const code=String(crypto.randomInt(100000,1000000));
       const codeHash=crypto.createHash('sha256').update(code,'utf8').digest('hex');
-      const {data,error}=await supabase.rpc('solace_link_discord_account',{
-        p_code_hash:codeHash,
-        p_discord_user_id:i.user.id
-      });
-      if(error) {
-        logError('Discord account linking',error);
+      const now=Date.now();
+      const {error:cleanupError}=await supabase.from('discord_link_challenges')
+        .delete().eq('discord_user_id',i.user.id).is('used_at',null);
+      if(cleanupError) {
+        logError('Discord link challenge cleanup',cleanupError);
         return i.editReply('Account linking is temporarily unavailable. Please try again later.');
       }
-      const status=data?.status;
-      if(status==='LINKED') return i.editReply('✅ Your Discord account is now linked to Minecraft player **'+clean(data.playerName,16)+'**. SolaceCore account linking is complete.');
-      if(status==='INVALID_OR_EXPIRED') return i.editReply('That code is invalid or expired. In Minecraft, run **/website link** to generate a fresh six-digit code, then use **/link** here within five minutes.');
-      if(status==='DISCORD_ALREADY_LINKED') return i.editReply('Your Discord account is already linked to a different Minecraft account. Contact SolaceCore staff if you need help changing it.');
-      if(status==='PLAYER_ALREADY_LINKED') return i.editReply('That Minecraft account is already linked to a different Discord account. Contact SolaceCore staff if you believe this is a mistake.');
-      if(status==='LINK_CONFLICT') return i.editReply('This account could not be linked because it conflicts with an existing link. No existing account was changed. Please contact SolaceCore staff.');
-      return i.editReply('The link request could not be completed. Please generate a new code and try again.');
+      const {error:insertError}=await supabase.from('discord_link_challenges').insert({
+        discord_user_id:i.user.id,
+        discord_username:clean(i.user.username,100),
+        minecraft_username:'PENDING',
+        code_hash:codeHash,
+        expires_at:new Date(now+5*60*1000).toISOString()
+      });
+      if(insertError) {
+        logError('Discord link challenge creation',insertError);
+        return i.editReply('I could not create a link code right now. Please try again in a moment.');
+      }
+      return i.editReply('🔗 **Your private SolaceCore linking code:** `'+code+'`\\n\\n1. Open the [SolaceCore Portal]('+websiteUrl+'/link).\\n2. Enter this Discord code and your Minecraft username.\\n3. In Minecraft, run **/website link** and enter the one-time Minecraft code too. This confirms you control that Minecraft account.\\n\\nThis Discord code expires in **5 minutes**. Do not share it.');
     }
     if(cmd==='links') {
       const links=[
