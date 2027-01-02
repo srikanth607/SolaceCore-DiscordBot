@@ -7,7 +7,7 @@ const PANEL_MARKER = 'SOLACECORE_OWNER_LOCKDOWN_PANEL_V1';
 
 function isOwner(interaction) {
   return interaction.guild?.ownerId === interaction.user.id ||
-    OWNER_ROLE_IDS.some(id => interaction.member?.roles?.cache?.has(id));
+    OWNER_ROLE_IDS.some(id => interaction.member?.roles?.cache?.has(id) || interaction.member?.roles?.includes?.(id));
 }
 
 function panelEmbed(active, state = {}) {
@@ -50,6 +50,8 @@ async function updatePanel(channel, getSettings, guildId) {
 
 export async function ensureLockdownPanel(client, guildId, getSettings, logError = () => {}) {
   const guild = await client.guilds.fetch(guildId);
+  await guild.roles.fetch().catch(() => {});
+  await guild.channels.fetch().catch(() => {});
   let channel = guild.channels.cache.find(c => c.type === ChannelType.GuildText && c.name === CHANNEL_NAME);
   if (!channel) {
     channel = await guild.channels.create({
