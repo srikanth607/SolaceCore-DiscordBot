@@ -888,7 +888,7 @@ async function handleLOAInteraction(i) {
     const {data,error}=await supabase.from('discord_staff_leave_requests').select('id,starts_at,ends_at,reason,status,created_at,reviewed_at').eq('guild_id',i.guildId).eq('discord_user_id',i.user.id).order('created_at',{ascending:false}).limit(8);
     if(error) throw error;
     if(!data?.length) return i.reply({content:'You have no leave requests yet. Use Request leave to submit one.',ephemeral:true});
-    const body=data.map((r,n)=>'**'+(n+1)+'. '+r.status+'**\\nStart: '+formatLOADate(r.starts_at)+'\\nReturn date: '+formatLOADate(r.ends_at,'end')+'\\nReason: '+clean(r.reason,180)+(r.reviewed_at?'\\nReviewed: <t:'+Math.floor(new Date(r.reviewed_at).getTime()/1000)+':R>':'')).join('\\n\\n');
+    const body=data.map((r,n)=>'**'+(n+1)+'. '+r.status+'**\nStart: '+formatLOADate(r.starts_at)+'\nReturn date: '+formatLOADate(r.ends_at,'end')+'\nReason: '+clean(r.reason,180)+(r.reviewed_at?'\nReviewed: <t:'+Math.floor(new Date(r.reviewed_at).getTime()/1000)+':R>':'')).join('\n\n');
     const pending=data.find(r=>r.status==='PENDING');
     const components=pending?[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sc_loa_withdraw_'+pending.id).setLabel('Withdraw pending request').setStyle(ButtonStyle.Danger))]:[];
     return i.reply({embeds:[embed('Your staff leave requests',body,0x263b57)],components,ephemeral:true});
@@ -2796,7 +2796,7 @@ async function ensureStaffLOAPanel() {
     '**③ WAIT FOR CONFIRMATION**\n'+
     'Management reviews requests in a private queue. You will receive a DM when a decision is made. A request is not approved until you receive confirmation.\n\n'+
     '**DATE FORMAT**\n'+
-    'Enter both dates as `DD/MM/YYYY` (example: `02/01/2027`). No time or timezone needed. Dates use India Standard Time. The return date is mandatory.\\n\\n'+
+    'Enter both dates as `DD/MM/YYYY` (example: `02/01/2027`). No time or timezone needed. Dates use India Standard Time. The return date is mandatory.\n\n'+
     '**PRIVACY**\n'+
     'Keep the reason brief. Do not include passwords, login codes or sensitive personal details.',
     0x263b57).setFooter({text:'SolaceCore Staff Operations • '+marker+' • Staff-only portal'});
