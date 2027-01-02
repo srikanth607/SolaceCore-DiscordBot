@@ -89,7 +89,7 @@ async function applyLockdown(i, getSettings, saveSettings, logError) {
   for (const channel of targets.values()) {
     const overwrites = overwriteTargets.map(id => {
       const overwrite = channel.permissionOverwrites.cache.get(id);
-      return { id, permissions: RESTRICTED.map(permission => [permission, permissionState(overwrite, permission)]) };
+      return { id, exists: Boolean(overwrite), permissions: RESTRICTED.map(permission => [permission, permissionState(overwrite, permission)]) };
     });
     snapshots.push({ channelId: channel.id, overwrites });
   }
@@ -126,8 +126,12 @@ async function applyLockdown(i, getSettings, saveSettings, logError) {
       if (!channel) continue;
       const entries = snapshot.overwrites || [{ id: everyoneId, permissions: snapshot.permissions || [] }];
       for (const entry of entries) {
-        const restore = Object.fromEntries((entry.permissions || []).map(([permission, value]) => [permission, value]));
-        await channel.permissionOverwrites.edit(entry.id, restore, 'Rollback incomplete SolaceCore lockdown').catch(e => logError('rollback lockdown permissions', e));
+        if (entry.exists === false) {
+          await channel.permissionOverwrites.delete(entry.id, 'Rollback incomplete SolaceCore lockdown').catch(e => logError('rollback lockdown permissions', e));
+        } else {
+          const restore = Object.fromEntries((entry.permissions || []).map(([permission, value]) => [permission, value]));
+          await channel.permissionOverwrites.edit(entry.id, restore, 'Rollback incomplete SolaceCore lockdown').catch(e => logError('rollback lockdown permissions', e));
+        }
       }
     }
     delete settings.emergencyLockdown;
@@ -175,7 +179,8 @@ async function restoreLockdown(i, getSettings, saveSettings, logError) {
     for (const entry of entries) {
       const permissions = Object.fromEntries((entry.permissions || []).map(([permission, value]) => [permission, value]));
       try {
-        await channel.permissionOverwrites.edit(entry.id, permissions, 'SolaceCore emergency lockdown ended by ' + i.user.tag);
+        if (entry.exists === false) await channel.permissionOverwrites.delete(entry.id, 'SolaceCore emergency lockdown ended by ' + i.user.tag);
+        else await channel.permissionOverwrites.edit(entry.id, permissions, 'SolaceCore emergency lockdown ended by ' + i.user.tag);
       } catch (error) {
         channelOk = false;
         logError('restore lockdown overwrite ' + snapshot.channelId + '/' + entry.id, error);
