@@ -521,7 +521,7 @@ Listings are reviewed every 90 days. Approval is not automatic.`);
       if(i.commandName==='partner-pause'){
         if(!await staff(i,supabase,guildId))return i.reply({content:'Staff permission is required.',ephemeral:true});
         const id=safe(i.options.getString('partner_id'),40),paused=i.options.getBoolean('paused');
-        const {data:p,error}=await supabase.from('discord_partners').update({status:paused?'PAUSED':'APPROVED',updated_at:new Date().toISOString()}).eq('id',id).eq('guild_id',guildId).in('status',['APPROVED','PAUSED']).select('server_name,announcement_channel_id,announcement_message_id').maybeSingle();if(error)throw error;
+        const {data:p,error}=await supabase.from('discord_partners').update({status:paused?'PAUSED':'APPROVED',ad_next_at:paused?undefined:new Date().toISOString(),updated_at:new Date().toISOString()}).eq('id',id).eq('guild_id',guildId).in('status',['APPROVED','PAUSED']).select('server_name,announcement_channel_id,announcement_message_id').maybeSingle();if(error)throw error;
         if(!p)return i.reply({content:'Approved or paused partner not found.',ephemeral:true});
         const channel=p.announcement_channel_id?await client.channels.fetch(p.announcement_channel_id).catch(()=>null):null;
         if(channel?.isTextBased()&&p.announcement_message_id){const msg=await channel.messages.fetch(p.announcement_message_id).catch(()=>null);if(msg&&paused)await msg.edit({embeds:[card('⏸️ Partner paused: '+safe(p.server_name,80),'This partnership announcement is currently paused.')],components:[]});}
@@ -566,7 +566,7 @@ Listings are reviewed every 90 days. Approval is not automatic.`);
         if(!await staff(i,supabase,guildId))return i.reply({content:'Staff permission is required.',ephemeral:true});
         if(!i.options.getBoolean('confirm'))return i.reply({content:'Removal cancelled.',ephemeral:true});
         const id=safe(i.options.getString('partner_id'),40);
-        const {data:p,error}=await supabase.from('discord_partners').select('id,server_name,announcement_channel_id,announcement_message_id').eq('id',id).eq('guild_id',guildId).in('status',['APPROVED','PAUSED','EXPIRED','REJECTED']).maybeSingle();
+        const {data:p,error}=await supabase.from('discord_partners').select('id,server_name,announcement_channel_id,announcement_message_id').eq('id',id).eq('guild_id',guildId).in('status',['PENDING','APPROVED','PAUSED','EXPIRED','REJECTED']).maybeSingle();
         if(error)throw error;if(!p)return i.reply({content:'Partner listing not found.',ephemeral:true});
         const {data:deliveries,error:deliveryError}=await supabase.from('discord_partner_ad_deliveries').select('channel_id,message_id').eq('guild_id',guildId).eq('partner_id',id).eq('status','POSTED').limit(500);
         if(deliveryError)throw deliveryError;
@@ -594,6 +594,10 @@ Listings are reviewed every 90 days. Approval is not automatic.`);
         const {data:row,error}=await supabase.from('discord_guild_settings').select('settings').eq('guild_id',guildId).maybeSingle();if(error)throw error;
         const settings={...(row?.settings||{}),partnerAuto:{...(row?.settings?.partnerAuto||{}),enabled,intervalHours:interval,nextRunAt:new Date().toISOString()}};
         const {error:saveError}=await supabase.from('discord_guild_settings').upsert({guild_id:guildId,settings,updated_by:i.user.id,updated_at:new Date().toISOString()},{onConflict:'guild_id'});if(saveError)throw saveError;
+        if(enabled){
+          const {error:resetError}=await supabase.from('discord_partners').update({ad_next_at:new Date().toISOString()}).eq('guild_id',guildId).eq('status','APPROVED').eq('invite_status','ACTIVE');
+          if(resetError)throw resetError;
+        }
         return i.reply({content:'Automatic partner rotation **'+(enabled?'enabled':'paused')+'**. Spotlight interval: **'+interval+' hours**.',ephemeral:true});
       }
       if(i.commandName==='partner-stats'){
