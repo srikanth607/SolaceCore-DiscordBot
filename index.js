@@ -762,6 +762,19 @@ const STAFF_APPLICATION_REVIEWER_ROLE_IDS = ['1576974656840138863','157697466935
 const STAFF_ON_LEAVE_ROLE_ID = '1588756062830596117';
 const STAFF_LOA_ROLE_IDS = ['1587750613263847445','1576974656840138863','1576974669351755837','1576974673068036126','1576974675400200333','1576974678776352848','1576974687240585347','1576974695645847573','1576974691841609750','1576974689572757654','1576974699185971231','1576974702285693029','1576974713715163196','1587524164938629211','1587776567449362512','1588221823055823080','1588221824490147983','1588221826046103723','1588221827996713071','1588221829951135846','1576974641329868941','1576974650695491716'];
 
+async function findActiveLOARequest(userId,guildId) {
+  const {data,error}=await supabase.from('discord_staff_leave_requests')
+    .select('id,status,ends_at')
+    .eq('guild_id',guildId)
+    .eq('discord_user_id',userId)
+    .in('status',['PENDING','APPROVED'])
+    .order('created_at',{ascending:false})
+    .limit(25);
+  if(error) throw error;
+  const now=Date.now();
+  return (data||[]).find(row=>row.status==='PENDING'||(row.status==='APPROVED'&&Number.isFinite(new Date(row.ends_at).getTime())&&new Date(row.ends_at).getTime()>=now))||null;
+}
+
 const STAFF_APPLICATION_QUESTIONS = [
   {key:'availability',label:'Availability',title:'Availability',prompt:'When are you generally available to help? Give approximate days/times and your timezone. No need to share a detailed school or work timetable.',placeholder:'For example: evenings, weekends • IST',max:350},
   {key:'experience',label:'Relevant experience',title:'Relevant experience',prompt:'What experience or skills would help you in this team? Previous staff experience is not required — explain what you have learned, made or helped with.',placeholder:'A few genuine sentences are enough',max:850},
@@ -876,9 +889,8 @@ async function handleLOAInteraction(i) {
     const settings=await getSettings(i.guildId);
     const allowed=[...STAFF_LOA_ROLE_IDS,...Object.values(settings.roles||{}).filter(Boolean),STAFF_ON_LEAVE_ROLE_ID];
     if(!i.member?.roles?.cache?.some(r=>allowed.includes(r.id))&&!i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) return i.reply({content:'Only current SolaceCore staff, Owner and Co-Owners can request leave.',ephemeral:true});
-    const {data:active,error}=await supabase.from('discord_staff_leave_requests').select('id,status').eq('guild_id',i.guildId).eq('discord_user_id',i.user.id).eq('status','PENDING').limit(1);
-    if(error) throw error;
-    if(active?.length) return i.reply({content:'You already have a pending leave request: '+active[0].id+'. Check My requests for details.',ephemeral:true});
+    const active=await findActiveLOARequest(i.user.id,i.guildId);
+    if(active) return i.reply({content:'You already have an active leave request ('+active.id+', '+active.status+'). Finish or withdraw that request before submitting another.',ephemeral:true});
     const modal=new ModalBuilder().setCustomId('sc_loa_request_modal').setTitle('Submit a staff leave request');
     modal.addComponents(
       new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('starts_at').setLabel('When does your leave start? (DD/MM/YYYY)').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(10).setPlaceholder('02/01/2027')),
@@ -915,9 +927,8 @@ async function handleLOAInteraction(i) {
     const ends=parseLOADate(endsRaw,'end');
     const reason=clean(i.fields.getTextInputValue('reason'),700);
     if(!starts||!Number.isFinite(starts.getTime())||starts.getTime()<Date.now()-60000||!ends||!Number.isFinite(ends.getTime())||ends<=starts) return i.editReply({content:'Enter both dates as DD/MM/YYYY. The return date is required and must be after the start date.'});
-    const {data:active,error:activeError}=await supabase.from('discord_staff_leave_requests').select('id').eq('guild_id',i.guildId).eq('discord_user_id',i.user.id).eq('status','PENDING').limit(1);
-    if(activeError) throw activeError;
-    if(active?.length) return i.editReply({content:'You already have a pending request: '+active[0].id+'.'});
+    const active=await findActiveLOARequest(i.user.id,i.guildId);
+    if(active) return i.editReply({content:'You already have an active leave request ('+active.id+', '+active.status+'). Finish or withdraw that request before submitting another.'});
     const {data,error}=await supabase.from('discord_staff_leave_requests').insert({guild_id:i.guildId,discord_user_id:i.user.id,starts_at:starts.toISOString(),ends_at:ends.toISOString(),reason}).select('id,guild_id,discord_user_id,starts_at,ends_at,reason,status,created_at').single();
     if(error) throw error;
     try {
@@ -2167,6 +2178,8 @@ Your application is private and only the designated application reviewers can ac
       if(!isStaff) return i.reply({content:'The staff leave system is available to current SolaceCore staff only.',ephemeral:true});
       const starts=parseLOADate(i.options.getString('starts_at'),'start'), ends=parseLOADate(i.options.getString('ends_at'),'end'), reason=clean(i.options.getString('reason'),500);
       if(!starts||!Number.isFinite(starts.getTime())||starts.getTime()<Date.now()-60000||!ends||!Number.isFinite(ends.getTime())||ends<=starts) return i.reply({content:'Enter both dates as DD/MM/YYYY. The return date is required and must be after the start date.',ephemeral:true});
+      const active=await findActiveLOARequest(i.user.id,i.guildId);
+      if(active) return i.reply({content:'You already have an active leave request ('+active.id+', '+active.status+'). Finish or withdraw that request before submitting another.',ephemeral:true});
       const {data,error}=await supabase.from('discord_staff_leave_requests').insert({guild_id:i.guildId,discord_user_id:i.user.id,starts_at:starts.toISOString(),ends_at:ends.toISOString(),reason}).select('id,guild_id,discord_user_id,starts_at,ends_at,reason,status,created_at').single();
       if(error) throw error;
       try { await sendLOAReviewCard(data); } catch(reviewError) { logError('LOA review card delivery',reviewError); }
@@ -2634,7 +2647,7 @@ async function ensurePartnerApplicationPanel() {
 
 
 function isLOAReviewer(i,settings={}) {
-  const ids=[...STAFF_APPLICATION_REVIEWER_ROLE_IDS,'1587750613263847445','1587776567449362512'];
+  const ids=[...STAFF_APPLICATION_REVIEWER_ROLE_IDS,'1587750613263847445','1587776567449362512','1576974641329868941','1576974650695491716'];
   return Boolean(i.member?.roles?.cache?.some(role=>ids.includes(role.id)))||Boolean(i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)||i.memberPermissions?.has(PermissionFlagsBits.Administrator));
 }
 
@@ -2783,7 +2796,7 @@ async function ensureStaffLOAPanel() {
     {id:client.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.EmbedLinks,PermissionFlagsBits.ManageMessages,PermissionFlagsBits.ManageChannels]}
   ];
   await channel.permissionOverwrites.set(staffOverwrites,'Restrict staff LOA portal to eligible staff, Owner and Co-Owner');
-  const reviewRoleIds=[...new Set([...STAFF_APPLICATION_REVIEWER_ROLE_IDS,'1587750613263847445','1587776567449362512'])];
+  const reviewRoleIds=[...new Set([...STAFF_APPLICATION_REVIEWER_ROLE_IDS,'1587750613263847445','1587776567449362512','1576974641329868941','1576974650695491716'])];
   const reviewRoles=(await Promise.all(reviewRoleIds.map(id=>guild.roles.fetch(id).catch(()=>null)))).filter(Boolean);
   const reviewOverwrites=[
     {id:guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},
