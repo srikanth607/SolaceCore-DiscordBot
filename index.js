@@ -2665,7 +2665,9 @@ async function applyLOAAccess(row) {
     return false;
   }
   const role=await ensureLOAAccessRole();
-  const removedRoleIds=STAFF_LOA_ROLE_IDS.filter(id=>!['1576974641329868941','1576974650695491716'].includes(id)&&member.roles.cache.has(id));
+  const settings=await getSettings(guild.id);
+  const eligibleStaffRoleIds=[...new Set([...STAFF_LOA_ROLE_IDS,...Object.values(settings.roles||{}).filter(Boolean)])];
+  const removedRoleIds=eligibleStaffRoleIds.filter(id=>!['1576974641329868941','1576974650695491716',STAFF_ON_LEAVE_ROLE_ID].includes(id)&&member.roles.cache.has(id));
   if(!removedRoleIds.length&&!member.roles.cache.has(role.id)) return false;
   await member.roles.add(role,'Approved staff leave: suspend staff access');
   if(removedRoleIds.length) await member.roles.remove(removedRoleIds,'Approved staff leave: temporarily remove staff access roles');
