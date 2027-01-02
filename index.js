@@ -1788,6 +1788,27 @@ Your completed application goes to the private staff review channel. Shortlisted
       await saveSettings(settings,i.user.id,i.guildId);
       return i.reply({content:'Verification panel updated in '+channel+'. Verified role: '+role+'.',ephemeral:true});
     }
+    if(cmd==='link') {
+      const code=String(i.options.getString('code')||'').trim();
+      if(!/^\\d{6}$/.test(code)) return i.reply({content:'Enter the six-digit code generated in Minecraft.',ephemeral:true});
+      await i.deferReply({ephemeral:true});
+      const codeHash=crypto.createHash('sha256').update(code,'utf8').digest('hex');
+      const {data,error}=await supabase.rpc('solace_link_discord_account',{
+        p_code_hash:codeHash,
+        p_discord_user_id:i.user.id
+      });
+      if(error) {
+        logError('Discord account linking',error);
+        return i.editReply('Account linking is temporarily unavailable. Please try again later.');
+      }
+      const status=data?.status;
+      if(status==='LINKED') return i.editReply('✅ Your Discord account is now linked to Minecraft player **'+clean(data.playerName,16)+'**. SolaceCore account linking is complete.');
+      if(status==='INVALID_OR_EXPIRED') return i.editReply('That code is invalid or expired. In Minecraft, run **/website link** to generate a fresh six-digit code, then use **/link** here within five minutes.');
+      if(status==='DISCORD_ALREADY_LINKED') return i.editReply('Your Discord account is already linked to a different Minecraft account. Contact SolaceCore staff if you need help changing it.');
+      if(status==='PLAYER_ALREADY_LINKED') return i.editReply('That Minecraft account is already linked to a different Discord account. Contact SolaceCore staff if you believe this is a mistake.');
+      if(status==='LINK_CONFLICT') return i.editReply('This account could not be linked because it conflicts with an existing link. No existing account was changed. Please contact SolaceCore staff.');
+      return i.editReply('The link request could not be completed. Please generate a new code and try again.');
+    }
     if(cmd==='links') {
       const links=[
         '[SolaceCore Website]('+websiteUrl+')',
