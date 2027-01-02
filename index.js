@@ -9,7 +9,7 @@ import { installDevelopmentHub } from './staff-operations.js';
 import { installStaffQuotas } from './staff-quotas.js';
 import { installStaffTicketPanel } from './staff-tickets.js';
 import { installStaffActivity } from './staff-activity.js';
-import { installLockdown, lockdownCommands } from './emergency-lockdown.js';
+import { installLockdownPanel, ensureLockdownPanel } from './owner-lockdown-panel.js';
 
 const env = process.env;
 const supabaseSecret = env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY;
@@ -93,7 +93,6 @@ const commands = [
   new SlashCommandBuilder().setName('minecraft-leaderboard').setDescription('Show top Minecraft players').addStringOption(o=>o.setName('metric').setDescription('Metric').setRequired(true).addChoices({name:'Kills',value:'kills'},{name:'Playtime',value:'playtime_seconds'})).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder().setName('staff-record').setDescription('Record a staff workflow action').addUserOption(o=>o.setName('member').setDescription('Staff member').setRequired(true)).addStringOption(o=>o.setName('action').setDescription('Workflow action').setRequired(true).addChoices({name:'Promotion',value:'PROMOTION'},{name:'Strike',value:'STRIKE'},{name:'Leave started',value:'LEAVE_START'},{name:'Leave ended',value:'LEAVE_END'},{name:'Interview',value:'INTERVIEW'})).addStringOption(o=>o.setName('details').setDescription('Reason or notes').setRequired(true)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
 ,
-  ...lockdownCommands
 ].map(c=>{
   const normalizeRequiredOptions=options=>{
     if(!Array.isArray(options)) return;
@@ -2887,7 +2886,7 @@ installDevelopmentHub(client,supabase,guildId,logError);
 installStaffQuotas(client,supabase,guildId,env.DISCORD_BOT_TOKEN,logError);
 installStaffTicketPanel(client,supabase,guildId,logError);
 installStaffActivity(client,supabase,guildId,logError);
-installLockdown(client,getSettings,saveSettings,logError);
+installLockdownPanel(client,guildId,getSettings,saveSettings,logError);
 
 client.once('clientReady',async()=>{
   console.log(`[SolaceCore Discord] Online as ${client.user.tag}`);
@@ -2905,6 +2904,7 @@ client.once('clientReady',async()=>{
       if(customEmojiPool.length) console.log(`[SolaceCore Discord] Found ${customEmojiPool.length} fallback emoji(s) in another bot server; target server has none.`);
     }
   } else console.error('[SolaceCore Discord] Could not resolve the configured Discord guild for custom emojis.');
+  await ensureLockdownPanel(client,guildId,getSettings,logError).catch(e=>logError('ensure Owner lockdown panel',e));
   await syncBotHeartbeat().catch(e=>logError('heartbeat',e));
   setInterval(()=>syncBotHeartbeat().catch(e=>logError('heartbeat',e)),30000);
   try {
