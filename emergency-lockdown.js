@@ -37,7 +37,7 @@ export const lockdownCommands = [
 
 function authorised(i) {
   return i.guild?.ownerId === i.user.id ||
-    OWNER_ROLE_IDS.some(id => i.member?.roles?.cache?.has(id));
+    OWNER_ROLE_IDS.some(id => i.member?.roles?.cache?.has(id) || i.member?.roles?.includes?.(id));
 }
 
 function permissionState(overwrite, permission) {
