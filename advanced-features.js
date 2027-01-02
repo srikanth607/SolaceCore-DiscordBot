@@ -367,7 +367,7 @@ Applications are reviewed by staff. Approval is not automatic. Partner listings 
         }
         const {data:row,error:readError}=await supabase.from('discord_guild_settings').select('settings').eq('guild_id',guildId).maybeSingle();
         if(readError)throw readError;
-        const settings={...(row?.settings||{}),partnerPanelChannelId:panelChannel.id,partnerReviewChannelId:reviewChannel.id,partnerChannelId:featureChannel.id,partnerAuto:{enabled:row?.settings?.partnerAuto?.enabled??true,intervalHours:row?.settings?.partnerAuto?.intervalHours??12,nextRunAt:new Date().toISOString(),lastPartnerId:row?.settings?.partnerAuto?.lastPartnerId??null}};
+        const settings={...(row?.settings||{}),partnerPanelChannelId:panelChannel.id,partnerReviewChannelId:reviewChannel.id,partnerChannelId:featureChannel.id,partnerAuto:{enabled:row?.settings?.partnerAuto?.enabled??true,intervalHours:row?.settings?.partnerAuto?.intervalHours??24,nextRunAt:new Date().toISOString(),lastPartnerId:row?.settings?.partnerAuto?.lastPartnerId??null}};
         const {error:saveError}=await supabase.from('discord_guild_settings').upsert({guild_id:guildId,settings,updated_by:i.user.id,updated_at:new Date().toISOString()},{onConflict:'guild_id'});
         if(saveError)throw saveError;
         const marker='solacecore-partner-panel-v1';
