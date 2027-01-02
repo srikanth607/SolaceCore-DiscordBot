@@ -29,8 +29,11 @@ export function installAutoPartner(client,supabase,logError=()=>{}) {
       const route=Routes.applicationGuildCommands(client.user.id,guild.id);
       const current=await rest.get(route);
       const old=(current||[]).find(x=>x.name==='partner-network');
-      if(old) await rest.patch(Routes.applicationGuildCommand(client.user.id,guild.id,old.id),{body});
-      else await rest.post(route,{body});
+      const signature=x=>JSON.stringify({description:x.description,options:x.options||[]});
+      if(old) {
+        if(signature(old)!==signature(body))
+          await rest.patch(Routes.applicationGuildCommand(client.user.id,guild.id,old.id),{body});
+      } else await rest.post(route,{body});
       console.log('[AutoPartner] Registered in '+guild.name+' ('+guild.id+').');
     } catch(e) { logError('AutoPartner command registration '+guild.id,e); }
   }
