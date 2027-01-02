@@ -104,7 +104,7 @@ export function installStaffActivity(client,supabase,guildId,logError=()=>{}) {
     if(!i.isButton()||!i.customId.startsWith('staffactivity_')) return;
     try {
       const member=await i.guild.members.fetch(i.user.id);
-      if(!isEligible(member)) return i.reply({content:'This Staff Activity Command Centre is available to eligible staff only. Co-Owners are exempt.',ephemeral:true});
+      if(!isEligible(member)) return i.reply({content:'This Staff Activity Command Centre is available to eligible staff, Owners and Co-Owners only.',ephemeral:true});
       const action=i.customId.slice('staffactivity_'.length),week=weekStartIST();
       if(action==='confirm') {
         if(!isLaunched()) return i.reply({content:'Weekly staff check-ins open on Monday, 4 January 2027 at 12:00 AM IST.',ephemeral:true});
