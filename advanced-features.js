@@ -90,21 +90,20 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
           const partnerPanelChannelId=partnerSettings?.settings?.partnerPanelChannelId||'1587778115990458440';
           const channel=await client.channels.fetch(partnerPanelChannelId).catch(()=>null);
           if(!channel||!channel.isTextBased()) throw new Error('Configured public partner panel channel is missing or is not a text channel.');
-          const panel=card('SolaceCore Partner Programme',`**Grow together. Build stronger communities.**
-Want your Discord community to become an official SolaceCore partner? Submit an application for our team to review.
+          const panel=card('🤝  SOLACECORE PARTNER NETWORK',`**Grow together. Reach further.**
 
-**What to include**
-• Your server name
-• A valid Discord invite link
-• A short description of your community
+Bring your community into the SolaceCore partner network. Share a permanent invite and tell us what makes your community worth discovering.
 
-**What happens next?**
-1. Click **How to apply** below.
-2. Complete the application form.
-3. Our staff team reviews your details.
-4. If approved, your server may be featured in our partner announcements and directory.
+**HOW IT WORKS**
+01 · Submit the short application.
+02 · Our team reviews it privately.
+03 · Approved communities are featured automatically.
 
-**Please note:** Partnerships are reviewed periodically and approval is not guaranteed. Keep your invite active and follow Discord's community guidelines.`);
+**WHAT WE LOOK FOR**
+Active, welcoming communities • Genuine collaboration • A safe environment • Mutual benefit
+
+Applications are staff-reviewed. Duplicate or inactive listings may be declined.`);
+          panel.addFields({name:'APPLICATIONS',value:'Private submission · Staff-reviewed',inline:true},{name:'FEATURES',value:'Automatic after approval',inline:true},{name:'REVIEW CYCLE',value:'Every 90 days',inline:true});
           panel.setFooter({text:'SolaceCore • solacecore-partner-panel-v1'});
           const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sc_partner_apply_info').setLabel('Apply to Partner').setStyle(ButtonStyle.Primary));
           const recent=await channel.messages.fetch({limit:50});
