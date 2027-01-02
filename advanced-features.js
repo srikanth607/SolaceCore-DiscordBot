@@ -38,7 +38,11 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
     new SlashCommandBuilder().setName('partner-review-channel').setDescription('Set the private staff channel for partner applications').addChannelOption(o=>o.setName('channel').setDescription('Staff review channel').addChannelTypes(ChannelType.GuildText).setRequired(true)),
     new SlashCommandBuilder().setName('partner-list').setDescription('View approved SolaceCore partners'),
     new SlashCommandBuilder().setName('partner-pause').setDescription('Pause or reactivate an approved partner').addStringOption(o=>o.setName('partner_id').setDescription('Partner ID').setRequired(true)).addBooleanOption(o=>o.setName('paused').setDescription('Pause this partner').setRequired(true)),
-    new SlashCommandBuilder().setName('partner-stats').setDescription('View partner programme statistics')
+    new SlashCommandBuilder().setName('partner-stats').setDescription('View partner programme statistics'),
+    new SlashCommandBuilder().setName('partner-edit').setDescription('Edit an approved partner listing').addStringOption(o=>o.setName('partner_id').setDescription('Partner ID').setRequired(true)).addStringOption(o=>o.setName('server_name').setDescription('Updated server name').setMaxLength(80).setRequired(false)).addStringOption(o=>o.setName('invite').setDescription('Updated Discord invite').setMaxLength(200).setRequired(false)).addStringOption(o=>o.setName('description').setDescription('Updated advert description').setMaxLength(900).setRequired(false)),
+    new SlashCommandBuilder().setName('partner-remove').setDescription('Remove a partner listing and its adverts').addStringOption(o=>o.setName('partner_id').setDescription('Partner ID').setRequired(true)).addBooleanOption(o=>o.setName('confirm').setDescription('Confirm permanent removal').setRequired(true)),
+    new SlashCommandBuilder().setName('partner-report').setDescription('Report a partner invite that may be broken').addStringOption(o=>o.setName('partner_id').setDescription('Partner ID').setRequired(true)).addStringOption(o=>o.setName('reason').setDescription('What is wrong with the invite?').setMaxLength(300).setRequired(true)),
+    new SlashCommandBuilder().setName('partner-auto-settings').setDescription('Configure automatic partner advert rotation').addBooleanOption(o=>o.setName('enabled').setDescription('Enable automatic advert rotation').setRequired(true)).addIntegerOption(o=>o.setName('interval_hours').setDescription('Hours between adverts (1–168)').setMinValue(1).setMaxValue(168).setRequired(true))
   ].map(x=>x.toJSON());
 
   client.once('clientReady',()=>{
@@ -90,24 +94,28 @@ export function installAdvancedFeatures(client,supabase,guildId,token,logError=(
           const partnerPanelChannelId=partnerSettings?.settings?.partnerPanelChannelId||'1587778115990458440';
           const channel=await client.channels.fetch(partnerPanelChannelId).catch(()=>null);
           if(!channel||!channel.isTextBased()) throw new Error('Configured public partner panel channel is missing or is not a text channel.');
-          const panel=card('🤝  SOLACECORE PARTNER NETWORK',`**Grow together. Reach further.**
+          const panel=card('🤝  SOLACECORE • PARTNER PROGRAMME',`**ONE COMMUNITY. MORE CONNECTIONS.**
 
-Bring your community into the SolaceCore partner network. Share a permanent invite and tell us what makes your community worth discovering.
+Put your community in front of the SolaceCore audience. Apply to become an official partner and let our team handle the review and featured advert rotation.
 
-**HOW IT WORKS**
-01 · Submit the short application.
-02 · Our team reviews it privately.
-03 · Approved communities are featured automatically.
+**01  ·  APPLY**
+Share your server invite and tell us what your community offers.
 
-**WHAT WE LOOK FOR**
-Active, welcoming communities • Genuine collaboration • A safe environment • Mutual benefit
+**02  ·  GET REVIEWED**
+Our partnership team checks every application privately.
 
-Applications are staff-reviewed. Duplicate or inactive listings may be declined.`);
-          panel.addFields({name:'APPLICATIONS',value:'Private submission · Staff-reviewed',inline:true},{name:'FEATURES',value:'Automatic after approval',inline:true},{name:'REVIEW CYCLE',value:'Every 90 days',inline:true});
-          panel.setFooter({text:'SolaceCore • solacecore-partner-panel-v1'});
-          const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sc_partner_apply_info').setLabel('Apply to Partner').setStyle(ButtonStyle.Primary));
+**03  ·  GET FEATURED**
+Approved partners enter the rotating SolaceCore partner spotlight.
+
+**PARTNER STANDARD**
+Genuine communities · Active invites · Respectful members · Mutual support
+
+Applications are reviewed by staff. Approval is not automatic. Partner listings are checked every 90 days.`);
+          panel.addFields({name:'PRIVATE APPLICATION',value:'Your details go to staff only.',inline:true},{name:'ROTATING SPOTLIGHT',value:'Approved partners take turns being featured.',inline:true},{name:'REVIEW CYCLE',value:'Every 90 days',inline:true});
+          panel.setFooter({text:'SolaceCore • solacecore-partner-panel-v2'});
+          const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sc_partner_apply_info').setLabel('Start Partner Application').setEmoji('🤝').setStyle(ButtonStyle.Primary));
           const recent=await channel.messages.fetch({limit:50});
-          const matches=[...recent.values()].filter(m=>m.author.id===client.user.id&&m.embeds.some(e=>e.footer?.text?.includes('solacecore-partner-panel-v1')));
+          const matches=[...recent.values()].filter(m=>m.author.id===client.user.id&&m.embeds.some(e=>(e.footer?.text?.includes('solacecore-partner-panel-v2')||e.footer?.text?.includes('solacecore-partner-panel-v1'))));
           const existing=matches.shift();
           if(existing) await existing.edit({embeds:[panel],components:[row],allowedMentions:{parse:[]}});
           else await channel.send({embeds:[panel],components:[row],allowedMentions:{parse:[]}});
@@ -199,6 +207,50 @@ Applications are staff-reviewed. Duplicate or inactive listings may be declined.
     }
   }
   const partnerExpiryTimer=setInterval(()=>expirePartners().catch(e=>logError('partner expiry scheduler',e)),15*60*1000);partnerExpiryTimer.unref?.();
+  let partnerRotationRunning=false;
+  async function rotatePartnerAds(){
+    if(partnerRotationRunning)return;
+    partnerRotationRunning=true;
+    try{
+      const {data:settingsRow,error:settingsError}=await supabase.from('discord_guild_settings').select('settings').eq('guild_id',guildId).maybeSingle();
+      if(settingsError)throw settingsError;
+      const settings=settingsRow?.settings||{},auto=settings.partnerAuto||{enabled:true,intervalHours:12,nextRunAt:null,lastPartnerId:null};
+      if(auto.enabled===false)return;
+      const now=Date.now();if(auto.nextRunAt&&new Date(auto.nextRunAt).getTime()>now)return;
+      const channelId=settings.partnerChannelId||'1577664856625127434';
+      const channel=await client.channels.fetch(channelId).catch(()=>null);
+      if(!channel?.isTextBased())throw new Error('Partner spotlight channel is unavailable. Configure it with /partner-channel.');
+      const {data:partners,error}=await supabase.from('discord_partners').select('id,server_name,invite_url,description,expires_at,ad_post_count,last_advertised_at,ad_next_at,invite_status').eq('guild_id',guildId).eq('status','APPROVED').eq('invite_status','ACTIVE').order('ad_post_count',{ascending:true}).limit(100);
+      if(error)throw error;
+      const eligible=(partners||[]).filter(p=>(!p.expires_at||new Date(p.expires_at).getTime()>now)&&(!p.ad_next_at||new Date(p.ad_next_at).getTime()<=now));
+      if(!eligible.length){
+        const future=(partners||[]).map(p=>p.ad_next_at?new Date(p.ad_next_at).getTime():now+60000).filter(t=>t>now).sort((a,b)=>a-b)[0];
+        const merged={...settings,partnerAuto:{...auto,nextRunAt:new Date(future||now+60*60000).toISOString()}};
+        const {error:saveError}=await supabase.from('discord_guild_settings').upsert({guild_id:guildId,settings:merged,updated_at:new Date().toISOString()},{onConflict:'guild_id'});if(saveError)throw saveError;
+        return;
+      }
+      eligible.sort((a,b)=>(a.ad_post_count||0)-(b.ad_post_count||0)||new Date(a.last_advertised_at||0)-new Date(b.last_advertised_at||0));
+      let partner=eligible[0];if(eligible.length>1&&partner.id===auto.lastPartnerId)partner=eligible.find(p=>p.id!==auto.lastPartnerId)||partner;
+      const invite=String(partner.invite_url||'').trim();
+      const embed=card('🌟  PARTNER SPOTLIGHT • '+safe(partner.server_name,80),safe(partner.description,900)||'Discover this community and say hello!');
+      embed.addFields({name:'OFFICIAL PARTNER',value:'SolaceCore Partner Network',inline:true},{name:'JOIN THE COMMUNITY',value:invite,inline:true});
+      embed.setFooter({text:'SolaceCore • Partner Spotlight • One Community. One Experience.'});
+      const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setLabel('Visit Partner Server').setEmoji('🔗').setStyle(ButtonStyle.Link).setURL(invite));
+      const msg=await channel.send({embeds:[embed],components:[row],allowedMentions:{parse:[]}});
+      const postedAt=new Date().toISOString(),interval=Math.max(1,Math.min(168,Number(auto.intervalHours)||12));
+      const {error:deliveryError}=await supabase.from('discord_partner_ad_deliveries').insert({guild_id:guildId,partner_id:partner.id,channel_id:channel.id,message_id:msg.id,status:'POSTED'});if(deliveryError)throw deliveryError;
+      const {error:updateError}=await supabase.from('discord_partners').update({ad_post_count:(partner.ad_post_count||0)+1,last_advertised_at:postedAt,ad_next_at:new Date(now+interval*3600000).toISOString(),updated_at:postedAt}).eq('id',partner.id).eq('status','APPROVED');if(updateError)throw updateError;
+      const merged={...settings,partnerAuto:{...auto,lastPartnerId:partner.id,nextRunAt:new Date(now+interval*3600000).toISOString()}};
+      const {error:saveError}=await supabase.from('discord_guild_settings').upsert({guild_id:guildId,settings:merged,updated_at:postedAt},{onConflict:'guild_id'});if(saveError)throw saveError;
+      console.log('[SolaceCore AutoPartner] Published spotlight for '+partner.server_name+' in '+channel.id+'.');
+    }catch(e){
+      logError('partner advert rotation',e);
+      const {data:row}=await supabase.from('discord_guild_settings').select('settings').eq('guild_id',guildId).maybeSingle();
+      if(row?.settings){const merged={...row.settings,partnerAuto:{...(row.settings.partnerAuto||{}),nextRunAt:new Date(Date.now()+15*60000).toISOString()}};await supabase.from('discord_guild_settings').upsert({guild_id:guildId,settings:merged,updated_at:new Date().toISOString()},{onConflict:'guild_id'}).catch(()=>{});}
+    }finally{partnerRotationRunning=false;}
+  }
+  const partnerRotationTimer=setInterval(()=>rotatePartnerAds().catch(e=>logError('partner advert rotation timer',e)),60*1000);partnerRotationTimer.unref?.();
+  const partnerRotationStart=setTimeout(()=>rotatePartnerAds().catch(e=>logError('partner advert initial run',e)),20000);partnerRotationStart.unref?.();
 
   async function handle(i){
     if(!i.inGuild()||i.guildId!==guildId)return false;
@@ -219,6 +271,7 @@ Applications are staff-reviewed. Duplicate or inactive listings may be declined.
       const {data:updated,error:updateError}=await supabase.from('discord_partners').update({
         status,reviewed_by:i.user.id,review_note:'Reviewed using application buttons.',reviewed_at:now,
         expires_at:approve?new Date(Date.now()+90*86400000).toISOString():null,
+        ad_next_at:approve?new Date(Date.now()+12*3600000).toISOString():null,
         announcement_channel_id:approve?channel.id:null
       }).eq('id',id).eq('status','PENDING').select('*').maybeSingle();
       if(updateError)throw updateError;
@@ -326,14 +379,14 @@ Applications are staff-reviewed. Duplicate or inactive listings may be declined.
         }
         const {data:row,error:readError}=await supabase.from('discord_guild_settings').select('settings').eq('guild_id',guildId).maybeSingle();
         if(readError)throw readError;
-        const settings={...(row?.settings||{}),partnerPanelChannelId:panelChannel.id,partnerReviewChannelId:reviewChannel.id,partnerChannelId:featureChannel.id};
+        const settings={...(row?.settings||{}),partnerPanelChannelId:panelChannel.id,partnerReviewChannelId:reviewChannel.id,partnerChannelId:featureChannel.id,partnerAuto:{enabled:row?.settings?.partnerAuto?.enabled??true,intervalHours:row?.settings?.partnerAuto?.intervalHours??12,nextRunAt:new Date().toISOString(),lastPartnerId:row?.settings?.partnerAuto?.lastPartnerId??null}};
         const {error:saveError}=await supabase.from('discord_guild_settings').upsert({guild_id:guildId,settings,updated_by:i.user.id,updated_at:new Date().toISOString()},{onConflict:'guild_id'});
         if(saveError)throw saveError;
         const marker='solacecore-partner-panel-v1';
-        const panel=card('🤝  SOLACECORE PARTNER NETWORK','**Grow together. Reach further.**\n\nBring your community into the SolaceCore partner network. Share a permanent invite and tell us what makes your community worth discovering.\n\n**HOW IT WORKS**\n01 · Submit the short application.\n02 · Our team reviews it privately.\n03 · Approved communities are featured automatically.\n\n**WHAT WE LOOK FOR**\nActive, welcoming communities • Genuine collaboration • A safe environment • Mutual benefit\n\nApplications are staff-reviewed. Duplicate or inactive listings may be declined.');
-        panel.addFields({name:'APPLICATIONS',value:'Private submission · Staff-reviewed',inline:true},{name:'FEATURES',value:'Automatic after approval',inline:true},{name:'REVIEW CYCLE',value:'Every 90 days',inline:true});
+        const panel=card('🤝  SOLACECORE • PARTNER PROGRAMME','**ONE COMMUNITY. MORE CONNECTIONS.**\n\nPut your community in front of the SolaceCore audience. Apply to become an official partner. Our team reviews every application privately, and approved communities enter the automatic rotating spotlight.\n\n**01 · APPLY**\nShare your server invite and community details.\n\n**02 · GET REVIEWED**\nOur partnership team checks every application.\n\n**03 · GET FEATURED**\nApproved partners take turns in the SolaceCore spotlight.\n\n**PARTNER STANDARD**\nGenuine communities · Active invites · Respectful members · Mutual support\n\nListings are reviewed every 90 days. Approval is not automatic.');
+        panel.addFields({name:'PRIVATE APPLICATION',value:'Your details go to staff only.',inline:true},{name:'ROTATING SPOTLIGHT',value:'Approved partners take turns being featured.',inline:true},{name:'REVIEW CYCLE',value:'Every 90 days',inline:true});
         panel.setFooter({text:'SolaceCore • One Community. One Experience. • '+marker});
-        const controls=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sc_partner_apply_info').setLabel('Apply to become a partner').setEmoji('🤝').setStyle(ButtonStyle.Primary));
+        const controls=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sc_partner_apply_info').setLabel('Start Partner Application').setEmoji('🤝').setStyle(ButtonStyle.Primary));
         const recent=await panelChannel.messages.fetch({limit:100});
         const matches=[...recent.values()].filter(m=>m.author.id===client.user.id&&(m.embeds.some(e=>e.footer?.text?.includes(marker))||m.components.some(r=>r.components.some(b=>b.customId==='sc_partner_apply_info'))));
         const existing=matches.shift();
@@ -345,23 +398,22 @@ Applications are staff-reviewed. Duplicate or inactive listings may be declined.
       if(i.commandName==='partner-panel'){
         if(!await staff(i,supabase,guildId))return i.reply({content:'Staff permission is required.',ephemeral:true});
         const channel=i.options.getChannel('channel');
-        const panel=card('SolaceCore Partner Programme',`**Grow together. Build stronger communities.**
-Want your Discord community to become an official SolaceCore partner? Submit an application for our team to review.
+        const panel=card('🤝  SOLACECORE • PARTNER PROGRAMME',`**ONE COMMUNITY. MORE CONNECTIONS.**
 
-**What to include**
-• Your server name
-• A valid Discord invite link
-• A short description of your community
+Apply to become an official SolaceCore partner. Share your invite and community details; our team reviews every application privately. Approved partners enter the automatic rotating spotlight.
 
-**What happens next?**
-1. Submit your application using **/partner-apply**.
-2. Our staff team reviews the details.
-3. If approved, your server is featured in our partner announcements and directory.
+**HOW IT WORKS**
+01 · Apply with your server details.
+02 · Staff review your application.
+03 · Approved communities are featured automatically.
 
-**Please note:** Partnerships are reviewed periodically and approval is not guaranteed. Keep your invite active and follow Discord's community guidelines.`);
-        const marker='solacecore-partner-panel-v1';
+**OUR STANDARD**
+Genuine communities · Active invites · Respectful members · Mutual support
+
+Listings are reviewed every 90 days. Approval is not automatic.`);
+        const marker='solacecore-partner-panel-v2';
         panel.setFooter({text:'SolaceCore • '+marker});
-        const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sc_partner_apply_info').setLabel('Apply to Partner').setEmoji('🤝').setStyle(ButtonStyle.Primary));
+        const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sc_partner_apply_info').setLabel('Start Partner Application').setEmoji('🤝').setStyle(ButtonStyle.Primary));
         const recent=await channel.messages.fetch({limit:100});
         const matches=[...recent.values()].filter(m=>m.author.id===client.user.id&&(m.embeds.some(e=>e.footer?.text?.includes(marker))||m.components.some(r=>r.components.some(b=>b.customId==='sc_partner_apply_info'))));
         const existing=matches.shift();
@@ -415,7 +467,7 @@ Want your Discord community to become an official SolaceCore partner? Submit an 
         if(!await staff(i,supabase,guildId))return i.reply({content:'Staff permission is required.',ephemeral:true});
         const channel=i.options.getChannel('channel');
         const {data:row,error}=await supabase.from('discord_guild_settings').select('settings').eq('guild_id',guildId).maybeSingle();if(error)throw error;
-        const settings={...(row?.settings||{}),partnerChannelId:channel.id};
+        const settings={...(row?.settings||{}),partnerChannelId:channel.id,partnerAuto:{...(row?.settings?.partnerAuto||{}),enabled:row?.settings?.partnerAuto?.enabled??true,nextRunAt:new Date().toISOString()}};
         const {error:saveError}=await supabase.from('discord_guild_settings').upsert({guild_id:guildId,settings,updated_by:i.user.id,updated_at:new Date().toISOString()},{onConflict:'guild_id'});if(saveError)throw saveError;
         return i.reply({content:'Automatic partner announcements will be posted in '+channel+'.',ephemeral:true});
       }
@@ -437,7 +489,7 @@ Want your Discord community to become an official SolaceCore partner? Submit an 
         const channel=channelId?await client.channels.fetch(channelId).catch(()=>null):null;
         if(approve&&!channel?.isTextBased())return i.reply({content:'Set the partner announcement channel first with /partner-channel.',ephemeral:true});
         const status=approve?'APPROVED':'REJECTED',expires=approve?new Date(Date.now()+90*86400000).toISOString():null;
-        const {data:updated,error:updateError}=await supabase.from('discord_partners').update({status,reviewed_by:i.user.id,review_note:note,reviewed_at:new Date().toISOString(),expires_at:expires,announcement_channel_id:approve?channel.id:null}).eq('id',id).eq('status','PENDING').select('*').maybeSingle();if(updateError)throw updateError;
+        const {data:updated,error:updateError}=await supabase.from('discord_partners').update({status,reviewed_by:i.user.id,review_note:note,reviewed_at:new Date().toISOString(),expires_at:expires,ad_next_at:approve?new Date(Date.now()+12*3600000).toISOString():null,announcement_channel_id:approve?channel.id:null}).eq('id',id).eq('status','PENDING').select('*').maybeSingle();if(updateError)throw updateError;
         if(!updated)return i.reply({content:'This application was already reviewed.',ephemeral:true});
         if(approve){
           const feature=card('🌟 Official SolaceCore Partner: '+safe(updated.server_name,80),'This community has been accepted as an official SolaceCore partner.');
@@ -473,6 +525,58 @@ Want your Discord community to become an official SolaceCore partner? Submit an 
         const channel=p.announcement_channel_id?await client.channels.fetch(p.announcement_channel_id).catch(()=>null):null;
         if(channel?.isTextBased()&&p.announcement_message_id){const msg=await channel.messages.fetch(p.announcement_message_id).catch(()=>null);if(msg&&paused)await msg.edit({embeds:[card('⏸️ Partner paused: '+safe(p.server_name,80),'This partnership announcement is currently paused.')],components:[]});}
         return i.reply({content:'Partner '+(paused?'paused.':'reactivated. Note: reactivation does not republish the announcement.') ,ephemeral:true});
+      }
+      if(i.commandName==='partner-edit'){
+        if(!await staff(i,supabase,guildId))return i.reply({content:'Staff permission is required.',ephemeral:true});
+        const id=safe(i.options.getString('partner_id'),40),name=i.options.getString('server_name'),rawInvite=i.options.getString('invite'),description=i.options.getString('description');
+        if(!name&&!rawInvite&&!description)return i.reply({content:'Provide at least one field to update.',ephemeral:true});
+        const patch={updated_at:new Date().toISOString()};
+        if(name)patch.server_name=safe(name,80);
+        if(description)patch.description=safe(description,900);
+        if(rawInvite){
+          let u;try{u=new URL(rawInvite);}catch{return i.reply({content:'That invite URL is invalid.',ephemeral:true});}
+          const host=u.hostname.toLowerCase().replace(/^www\\./,''),parts=u.pathname.split('/').filter(Boolean);
+          const code=host==='discord.gg'&&parts.length===1?parts[0]:(['discord.com','discordapp.com'].includes(host)&&parts.length===2&&parts[0]==='invite'?parts[1]:'');
+          if(!['https:','http:'].includes(u.protocol)||!/^[A-Za-z0-9-]{2,64}$/.test(code))return i.reply({content:'Use a valid Discord invite URL.',ephemeral:true});
+          patch.invite_url='https://discord.gg/'+code;patch.invite_code=code;patch.invite_status='ACTIVE';patch.broken_reported_at=null;patch.broken_reported_by=null;
+        }
+        const {data:p,error}=await supabase.from('discord_partners').update(patch).eq('id',id).eq('guild_id',guildId).eq('status','APPROVED').select('id,server_name').maybeSingle();
+        if(error)throw error;if(!p)return i.reply({content:'Approved partner not found. Check the ID and status.',ephemeral:true});
+        return i.reply({content:'Updated **'+safe(p.server_name,80)+'**. The next automatic spotlight will use the latest details.',ephemeral:true});
+      }
+      if(i.commandName==='partner-remove'){
+        if(!await staff(i,supabase,guildId))return i.reply({content:'Staff permission is required.',ephemeral:true});
+        if(!i.options.getBoolean('confirm'))return i.reply({content:'Removal cancelled.',ephemeral:true});
+        const id=safe(i.options.getString('partner_id'),40);
+        const {data:p,error}=await supabase.from('discord_partners').select('id,server_name,announcement_channel_id,announcement_message_id').eq('id',id).eq('guild_id',guildId).in('status',['APPROVED','PAUSED','EXPIRED','REJECTED']).maybeSingle();
+        if(error)throw error;if(!p)return i.reply({content:'Partner listing not found.',ephemeral:true});
+        const {data:deliveries,error:deliveryError}=await supabase.from('discord_partner_ad_deliveries').select('channel_id,message_id').eq('guild_id',guildId).eq('partner_id',id).eq('status','POSTED').limit(500);
+        if(deliveryError)throw deliveryError;
+        for(const d of deliveries||[]){if(!d.message_id)continue;const ch=await client.channels.fetch(d.channel_id).catch(()=>null);const msg=ch?.isTextBased()?await ch.messages.fetch(d.message_id).catch(()=>null):null;if(msg)await msg.delete().catch(()=>{});}
+        if(p.announcement_channel_id&&p.announcement_message_id){const ch=await client.channels.fetch(p.announcement_channel_id).catch(()=>null);const msg=ch?.isTextBased()?await ch.messages.fetch(p.announcement_message_id).catch(()=>null):null;if(msg)await msg.delete().catch(()=>{});}
+        const {error:updateError}=await supabase.from('discord_partners').update({status:'REMOVED',removed_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq('id',id).eq('guild_id',guildId);
+        if(updateError)throw updateError;
+        await supabase.from('discord_partner_ad_deliveries').update({status:'DELETED'}).eq('guild_id',guildId).eq('partner_id',id).eq('status','POSTED');
+        return i.reply({content:'Removed **'+safe(p.server_name,80)+'** and deleted its SolaceCore partner adverts. Audit history remains.',ephemeral:true});
+      }
+      if(i.commandName==='partner-report'){
+        const id=safe(i.options.getString('partner_id'),40),reason=safe(i.options.getString('reason'),300);
+        const {data:p,error}=await supabase.from('discord_partners').select('id,server_name,invite_url').eq('id',id).eq('guild_id',guildId).eq('status','APPROVED').maybeSingle();
+        if(error)throw error;if(!p)return i.reply({content:'No active approved partner found with that ID.',ephemeral:true});
+        const {error:updateError}=await supabase.from('discord_partners').update({invite_status:'REPORTED_BROKEN',broken_reported_at:new Date().toISOString(),broken_reported_by:i.user.id,updated_at:new Date().toISOString()}).eq('id',id);
+        if(updateError)throw updateError;
+        const {data:cfg}=await supabase.from('discord_guild_settings').select('settings').eq('guild_id',guildId).maybeSingle();
+        const review=cfg?.settings?.partnerReviewChannelId?await client.channels.fetch(cfg.settings.partnerReviewChannelId).catch(()=>null):null;
+        if(review?.isTextBased())await review.send({embeds:[card('⚠️ Partner invite report: '+safe(p.server_name,80),'**Reported by:** <@'+i.user.id+'>\\n**Invite:** '+p.invite_url+'\\n**Reason:** '+reason+'\\n\\nThis partner is temporarily excluded from automatic adverts until staff checks or edits the invite.')],allowedMentions:{parse:[]}});
+        return i.reply({content:'Report sent to the partnership team. This partner is temporarily excluded from automatic adverts while the invite is checked.',ephemeral:true});
+      }
+      if(i.commandName==='partner-auto-settings'){
+        if(!await staff(i,supabase,guildId))return i.reply({content:'Staff permission is required.',ephemeral:true});
+        const enabled=i.options.getBoolean('enabled'),interval=i.options.getInteger('interval_hours');
+        const {data:row,error}=await supabase.from('discord_guild_settings').select('settings').eq('guild_id',guildId).maybeSingle();if(error)throw error;
+        const settings={...(row?.settings||{}),partnerAuto:{...(row?.settings?.partnerAuto||{}),enabled,intervalHours:interval,nextRunAt:new Date().toISOString()}};
+        const {error:saveError}=await supabase.from('discord_guild_settings').upsert({guild_id:guildId,settings,updated_by:i.user.id,updated_at:new Date().toISOString()},{onConflict:'guild_id'});if(saveError)throw saveError;
+        return i.reply({content:'Automatic partner rotation **'+(enabled?'enabled':'paused')+'**. Spotlight interval: **'+interval+' hours**.',ephemeral:true});
       }
       if(i.commandName==='partner-stats'){
         if(!await staff(i,supabase,guildId))return i.reply({content:'Staff permission is required.',ephemeral:true});
