@@ -2676,7 +2676,7 @@ async function ensureStaffLOAPanel() {
     ...staffRoles.map(role=>({id:role.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.UseApplicationCommands],deny:[PermissionFlagsBits.SendMessages]})),
     {id:client.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.EmbedLinks,PermissionFlagsBits.ManageMessages,PermissionFlagsBits.ManageChannels]}
   ];
-  await channel.permissionOverwrites.set(staffOverwrites,'Restrict staff LOA portal to eligible staff and Owner; Co-Owners are exempt');
+  await channel.permissionOverwrites.set(staffOverwrites,'Restrict staff LOA portal to eligible staff, Owner and Co-Owner');
   const reviewRoleIds=[...new Set([...STAFF_APPLICATION_REVIEWER_ROLE_IDS,'1587750613263847445','1587776567449362512'])];
   const reviewRoles=(await Promise.all(reviewRoleIds.map(id=>guild.roles.fetch(id).catch(()=>null)))).filter(Boolean);
   const reviewOverwrites=[
@@ -2687,7 +2687,7 @@ async function ensureStaffLOAPanel() {
   await review.permissionOverwrites.set(reviewOverwrites,'Restrict staff LOA reviews to designated reviewers and bot');
   const panel=embed('✦ SOLACECORE • STAFF LEAVE PORTAL',
     '**Need time away from staff duties? Submit it here — privately.**\n'+
-    'No public messages or ticket needed. Use the buttons below; the bot guides you through each step.\n\n'+
+    'No public messages or ticket needed. Eligible staff, Owners and Co-Owners can submit requests. Use the buttons below; the bot guides you through each step.\n\n'+
     '**① REQUEST LEAVE**\n'+
     'Choose your start date, expected return date and a short reason in the private form.\n\n'+
     '**② TRACK YOUR REQUEST**\n'+
