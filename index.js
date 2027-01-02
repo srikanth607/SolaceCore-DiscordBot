@@ -1789,8 +1789,6 @@ Your completed application goes to the private staff review channel. Shortlisted
       return i.reply({content:'Verification panel updated in '+channel+'. Verified role: '+role+'.',ephemeral:true});
     }
     if(cmd==='link') {
-      const code=String(i.options.getString('code')||'').trim();
-     if(cmd==='link') {
       await i.deferReply({ephemeral:true});
       const code=String(crypto.randomInt(100000,1000000));
       const codeHash=crypto.createHash('sha256').update(code,'utf8').digest('hex');
@@ -1812,7 +1810,7 @@ Your completed application goes to the private staff review channel. Shortlisted
         logError('Discord link challenge creation',insertError);
         return i.editReply('I could not create a link code right now. Please try again in a moment.');
       }
-      return i.editReply('🔗 **Your private SolaceCore linking code:** `'+code+'`\\n\\n1. Open the [SolaceCore Portal]('+websiteUrl+'/link).\\n2. Enter this Discord code and your Minecraft username.\\n3. In Minecraft, run **/website link** and enter the one-time Minecraft code too. This confirms you control that Minecraft account.\\n\\nThis Discord code expires in **5 minutes**. Do not share it.');
+      return i.editReply('🔗 **Your private SolaceCore linking code:** `'+code+'`\n\n1. Open the [SolaceCore Portal]('+websiteUrl+'/link).\n2. Enter this Discord code and your Minecraft username.\n3. In Minecraft, run **/website link** and enter the one-time Minecraft code too. This confirms you control that Minecraft account.\n\nThis Discord code expires in **5 minutes**. Do not share it.');
     }
     if(cmd==='links') {
       const links=[
