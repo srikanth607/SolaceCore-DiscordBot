@@ -1,5 +1,11 @@
 import { SlashCommandBuilder, PermissionFlagsBits, ChannelType, EmbedBuilder } from 'discord.js';
 
+// The three categories explicitly approved for SolaceCore emergency lockdown.
+const CONFIGURED_CATEGORY_IDS = [
+  '1577584804319207474',
+  '1576974839317667940',
+  '1577492493031973074'
+];
 const ANNOUNCEMENT_CHANNEL_ID = '1576974849010565300';
 const OWNER_ROLE_IDS = ['1576974641329868941', '1576974650695491716'];
 // Staff keep emergency communication access while ordinary members are restricted.
@@ -58,8 +64,9 @@ async function applyLockdown(i, getSettings, saveSettings, logError) {
     return i.editReply('The bot needs **Manage Channels** permission before it can activate lockdown.');
 
   const settings = await getSettings(i.guildId);
-  const categoryIds = [...new Set((Array.isArray(settings.emergencyLockdownCategoryIds) ? settings.emergencyLockdownCategoryIds : [])
-    .map(String).filter(id => /^\d{17,20}$/.test(id)))];
+  // Use the approved IDs directly: older settings rows may not contain this field,
+  // and /setup replaces the settings object. This keeps lockdown configured reliably.
+  const categoryIds = [...new Set(CONFIGURED_CATEGORY_IDS)];
   if (!categoryIds.length)
     return i.editReply('Lockdown is not configured yet. Send the category IDs to management; no permissions were changed and no announcement was sent.');
 
