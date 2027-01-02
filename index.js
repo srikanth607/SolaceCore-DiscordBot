@@ -895,7 +895,7 @@ async function handleLOAInteraction(i) {
   }
   if(i.isButton()&&i.customId==='sc_loa_policy') {
     return i.reply({embeds:[embed('Staff leave • Guidelines',
-      '**Before submitting**\n• Submit as early as reasonably possible.\n• Include a timezone in both dates.\n• Use a clear, concise reason; sensitive details are not needed.\n• If your return date changes, contact management.\n\n**Review process**\n• Management may approve, decline or request clarification.\n• A request remains pending until a decision is recorded.\n• You will receive a private Discord notification when reviewed.\n• Do not assume leave is approved until you receive confirmation.\n\n**Privacy**\nOnly staff and authorised reviewers can access the LOA portal and review queue. Internal notes are restricted to reviewers.',0x263b57)],ephemeral:true});
+      '**How to request leave**\\n1. Click **Request leave**.\\n2. Enter your start date.\\n3. Enter your required return date.\\n4. Add a short reason and submit.\\n5. Wait for the private approval or decline DM.\\n\\n**While on leave**\\nYour staff access is paused automatically when approved leave begins. You can still use this portal to check your request.\\n\\n**If plans change**\\nWithdraw a request while it is pending. If it is already approved, contact management to change or end your leave early.\\n\\n**Date format**\\nUse `DD/MM/YYYY` for both dates. Dates use India Standard Time; no time or timezone is needed.\\n\\n**Privacy**\\nKeep your reason brief. Internal reviewer notes remain private.'',0x263b57)],ephemeral:true});
   }
   if(i.isButton()&&i.customId.startsWith('sc_loa_withdraw_')) {
     const id=i.customId.slice('sc_loa_withdraw_'.length);
