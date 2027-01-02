@@ -3,11 +3,11 @@ import { SlashCommandBuilder, PermissionFlagsBits, ChannelType, EmbedBuilder } f
 const ANNOUNCEMENT_CHANNEL_ID = '1576974849010565300';
 const OWNER_ROLE_IDS = ['1576974641329868941', '1576974650695491716'];
 const RESTRICTED = [
-  PermissionFlagsBits.SendMessages,
-  PermissionFlagsBits.AddReactions,
-  PermissionFlagsBits.CreatePublicThreads,
-  PermissionFlagsBits.CreatePrivateThreads,
-  PermissionFlagsBits.SendMessagesInThreads
+  'SendMessages',
+  'AddReactions',
+  'CreatePublicThreads',
+  'CreatePrivateThreads',
+  'SendMessagesInThreads'
 ];
 
 export const lockdownCommands = [
@@ -61,6 +61,7 @@ async function applyLockdown(i, getSettings, saveSettings, logError) {
   if (settings.emergencyLockdown?.active)
     return i.editReply('A lockdown is already active. Use /unlockdown after the emergency has been resolved.');
 
+  await i.guild.channels.fetch();
   const targets = new Map();
   for (const categoryId of categoryIds) {
     const category = await i.guild.channels.fetch(categoryId).catch(() => null);
