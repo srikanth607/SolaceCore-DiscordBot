@@ -37,7 +37,6 @@ export const lockdownCommands = [
 
 function authorised(i) {
   return i.guild?.ownerId === i.user.id ||
-    i.memberPermissions?.has(PermissionFlagsBits.Administrator) ||
     OWNER_ROLE_IDS.some(id => i.member?.roles?.cache?.has(id));
 }
 
@@ -117,7 +116,7 @@ async function applyLockdown(i, getSettings, saveSettings, logError) {
     status: 'APPLYING',
     activatedBy: i.user.id,
     activatedAt: new Date().toISOString(),
-    reason: String(i.options.getString('reason') || 'Emergency server lockdown').slice(0, 500),
+    reason: String(i.options?.getString?.('reason') || 'Owner-authorised emergency lockdown').slice(0, 500),
     snapshots
   };
   await saveSettings(settings, i.user.id, i.guildId);
@@ -251,6 +250,14 @@ async function restoreLockdown(i, getSettings, saveSettings, logError) {
   settings.emergencyLockdown.restoreFailures = failed;
   await saveSettings(settings, i.user.id, i.guildId);
   return i.editReply('Lockdown restoration is incomplete: ' + restored + ' restored, ' + failed + ' failed. The lockdown remains marked active; fix the bot permissions and run /unlockdown again.');
+}
+
+export function runLockdownFromPanel(i, getSettings, saveSettings, logError = () => {}) {
+  return applyLockdown(i, getSettings, saveSettings, logError);
+}
+
+export function runRestoreFromPanel(i, getSettings, saveSettings, logError = () => {}) {
+  return restoreLockdown(i, getSettings, saveSettings, logError);
 }
 
 export function installLockdown(client, getSettings, saveSettings, logError = () => {}) {
