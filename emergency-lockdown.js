@@ -84,13 +84,23 @@ async function applyLockdown(i, getSettings, saveSettings, logError) {
   const settingsStaffRoles = Object.values(settings.roles || {}).filter(Boolean).map(String);
   const staffRoleIds = [...new Set([...STAFF_BYPASS_ROLE_IDS, ...settingsStaffRoles])]
     .filter(id => id !== '1588756062830596117' && i.guild.roles.cache.has(id));
-  const overwriteTargets = [everyoneId, ...staffRoleIds];
+  // Snapshot every existing overwrite, not just @everyone and staff.
+  // Role/member-specific ALLOW overwrites can otherwise bypass an @everyone deny.
   const snapshots = [];
   for (const channel of targets.values()) {
-    const overwrites = overwriteTargets.map(id => {
-      const overwrite = channel.permissionOverwrites.cache.get(id);
-      return { id, exists: Boolean(overwrite), permissions: RESTRICTED.map(permission => [permission, permissionState(overwrite, permission)]) };
-    });
+    const overwrites = [...channel.permissionOverwrites.cache.values()].map(overwrite => ({
+      id: overwrite.id,
+      exists: true,
+      permissions: RESTRICTED.map(permission => [permission, permissionState(overwrite, permission)])
+    }));
+    if (!overwrites.some(entry => entry.id === everyoneId)) {
+      overwrites.push({ id: everyoneId, exists: false, permissions: RESTRICTED.map(permission => [permission, null]) });
+    }
+    for (const roleId of staffRoleIds) {
+      if (!overwrites.some(entry => entry.id === roleId)) {
+        overwrites.push({ id: roleId, exists: false, permissions: RESTRICTED.map(permission => [permission, null]) });
+      }
+    }
     snapshots.push({ channelId: channel.id, overwrites });
   }
 
@@ -107,9 +117,16 @@ async function applyLockdown(i, getSettings, saveSettings, logError) {
   const changed = [];
   try {
     for (const channel of targets.values()) {
+      // Deny restricted actions for @everyone and every existing non-staff overwrite.
+      // This prevents a role/member-specific allow from defeating the @everyone deny.
       const denyMembers = Object.fromEntries(RESTRICTED.map(permission => [permission, false]));
-      await channel.permissionOverwrites.edit(everyoneId, denyMembers, 'SolaceCore emergency lockdown activated by ' + i.user.tag);
-      // Explicit role allows ensure staff can still coordinate even where @everyone is denied.
+      const staffSet = new Set(staffRoleIds);
+      const existingTargets = [...channel.permissionOverwrites.cache.values()];
+      const denyTargets = new Set([everyoneId, ...existingTargets.filter(o => !staffSet.has(o.id)).map(o => o.id)]);
+      for (const targetId of denyTargets) {
+        await channel.permissionOverwrites.edit(targetId, denyMembers, 'SolaceCore emergency lockdown: deny non-staff communication');
+      }
+      // Explicit role allows ensure staff can still coordinate.
       for (const roleId of staffRoleIds) {
         const allowStaff = Object.fromEntries(RESTRICTED.map(permission => [permission, true]));
         await channel.permissionOverwrites.edit(roleId, allowStaff, 'Preserve staff emergency communications during lockdown');
