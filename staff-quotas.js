@@ -50,7 +50,7 @@ function weekEmbed(weekStart,lines) {
     .addFields(
       {name:'🎯 QUALIFICATION',value:'**ROUTE A** · 20 tracked messages **+** 1 verified partnership\n**ROUTE B** · 50 tracked messages · no partnership required',inline:false},
       {name:'💬 TRACKED CHATS',value:'Only messages in <#1585716736467140640> and <#1576974959366901770> count. Other channels do not contribute to quota.',inline:false},
-      {name:'👥 WHO IS INCLUDED',value:'Members holding any configured SolaceCore staff team role are counted. **Owners and Co-Owners are exempt from quota tracking**, but are included in the separate weekly Staff Activity check-in. No automatic rank changes or demotions are performed.',inline:false}
+      {name:'👑 QUOTA EXEMPTIONS',value:'Eligible SolaceCore staff team members are tracked. **Owners and Co-Owners are fully exempt from weekly quota tracking**, even if they also hold a shared staff role. They are still included in the separate weekly Staff Activity check-in. No automatic rank changes or demotions are performed.',inline:false}
     );
   const chunks=[];
   for(let i=0;i<lines.length;i+=10) chunks.push(lines.slice(i,i+10).join('\n'));
