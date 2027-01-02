@@ -38,11 +38,11 @@ function panelRows(active) {
   )];
 }
 
-async function updatePanel(channel, getSettings, guildId) {
+async function updatePanel(channel, getSettings, guildId, client) {
   const settings = await getSettings(guildId);
   const state = settings.emergencyLockdown || {};
   const messages = await channel.messages.fetch({ limit: 50 });
-  const panel = [...messages.values()].find(m => m.author.id === channel.client.user.id && m.embeds.some(e => e.footer?.text?.includes(PANEL_MARKER)));
+  const panel = [...messages.values()].find(m => m.author.id === client.user.id && m.embeds.some(e => e.footer?.text?.includes(PANEL_MARKER)));
   const payload = { embeds: [panelEmbed(!!state.active, state)], components: panelRows(!!state.active), allowedMentions: { parse: [] } };
   if (panel) await panel.edit(payload);
   else await channel.send(payload);
@@ -68,7 +68,7 @@ export async function ensureLockdownPanel(client, guildId, getSettings, logError
       reason: 'Create private Owner-only SolaceCore emergency control panel'
     });
   }
-  await updatePanel(channel, getSettings, guildId);
+  await updatePanel(channel, getSettings, guildId, client);
   console.log('[SolaceCore Discord] Owner-only lockdown panel ready in #' + channel.name + ' (' + channel.id + ').');
   return channel;
 }
@@ -76,6 +76,7 @@ export async function ensureLockdownPanel(client, guildId, getSettings, logError
 export function installLockdownPanel(client, guildId, getSettings, saveSettings, logError = () => {}) {
   client.on('interactionCreate', async interaction => {
     if (!interaction.isButton() || !interaction.customId.startsWith('sc_owner_lockdown_')) return;
+    console.log('[SolaceCore OwnerPanel] Button received:', interaction.customId, 'by', interaction.user.id);
     try {
       if (!isOwner(interaction)) {
         await interaction.reply({ content: '⛔ This control panel is restricted to the server Owner and designated Owner roles.', ephemeral: true });
@@ -87,6 +88,7 @@ export function installLockdownPanel(client, guildId, getSettings, saveSettings,
         const settings = await getSettings(guildId);
         const state = settings.emergencyLockdown || {};
         await interaction.message.edit({ embeds: [panelEmbed(!!state.active, state)], components: panelRows(!!state.active) });
+        console.log('[SolaceCore OwnerPanel] Status refreshed:', state.active ? 'ACTIVE' : 'NORMAL');
         return;
       }
       if (action === 'activate' || action === 'restore') {
@@ -107,9 +109,13 @@ export function installLockdownPanel(client, guildId, getSettings, saveSettings,
       }
       if (action.startsWith('confirm_')) {
         const operation = action.slice('confirm_'.length);
+        console.log('[SolaceCore OwnerPanel] Confirming action:', operation);
         if (operation === 'activate') await runLockdownFromPanel(interaction, getSettings, saveSettings, logError);
         else if (operation === 'restore') await runRestoreFromPanel(interaction, getSettings, saveSettings, logError);
-        await updatePanel(interaction.channel, getSettings, guildId);
+        const panelChannel = await interaction.guild.channels.fetch('1588864136882815046').catch(() => null);
+        if (!panelChannel) throw new Error('Owner control panel channel could not be fetched after action.');
+        await updatePanel(panelChannel, getSettings, guildId, client);
+        console.log('[SolaceCore OwnerPanel] Action completed and panel refreshed:', operation);
       }
     } catch (error) {
       logError('owner lockdown panel interaction', error);
